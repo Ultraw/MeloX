@@ -7,6 +7,7 @@ struct DesktopSettingsView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(DesktopAppModel.self) private var model
     @State private var selection: DesktopSettingsTab = .general
+    @State private var playbackPage: DesktopPlayerSettingsPage = .playback
     @State private var showsResetConfirmation = false
     @State private var isResettingSettings = false
 
@@ -21,7 +22,7 @@ struct DesktopSettingsView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     .tabItem { Label("ui.desktop.settings.tab.features", systemImage: "switch.2") }
                     .tag(DesktopSettingsTab.features)
-                DesktopPlaybackAndLyricsSettingsView()
+                DesktopPlaybackAndLyricsSettingsView(page: $playbackPage)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     .tabItem { Label("ui.settings.playback.section.playback", systemImage: "play.circle") }
                     .tag(DesktopSettingsTab.playback)
@@ -74,6 +75,12 @@ struct DesktopSettingsView: View {
             reduceMotion ? nil : .smooth(duration: 0.24),
             value: selection
         )
+        .onChange(of: model.ui.requestedPlayerSettingsPage, initial: true) { _, page in
+            guard let page else { return }
+            selection = .playback
+            playbackPage = page
+            model.ui.requestedPlayerSettingsPage = nil
+        }
         .alert(
             L10n.string("ui.desktop.settings.restore_defaults.confirmation"),
             isPresented: $showsResetConfirmation
@@ -117,13 +124,13 @@ private enum DesktopSettingsTab: Hashable {
 }
 
 private struct DesktopPlaybackAndLyricsSettingsView: View {
-    @State private var page: Page = .playback
+    @Binding var page: DesktopPlayerSettingsPage
 
     var body: some View {
         VStack(spacing: 0) {
             Picker("ui.settings.playback.title", selection: $page) {
-                Text("ui.settings.playback.section.playback").tag(Page.playback)
-                Text("ui.common.lyrics").tag(Page.lyrics)
+                Text("ui.settings.playback.section.playback").tag(DesktopPlayerSettingsPage.playback)
+                Text("ui.common.lyrics").tag(DesktopPlayerSettingsPage.lyrics)
             }
             .labelsHidden()
             .pickerStyle(.segmented)
@@ -142,10 +149,6 @@ private struct DesktopPlaybackAndLyricsSettingsView: View {
         }
     }
 
-    private enum Page: Hashable {
-        case playback
-        case lyrics
-    }
 }
 
 private struct DesktopGeneralSettingsView: View {

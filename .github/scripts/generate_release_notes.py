@@ -63,7 +63,7 @@ def is_ancestor(reference: str, current_commit: str) -> bool:
 
 def tag_matches_platform(tag: str, platform: str) -> bool:
     is_macos_tag = tag.lower().endswith("_mac")
-    return is_macos_tag if platform == "macos" else not is_macos_tag
+    return platform == "macos" and is_macos_tag
 
 
 def exact_version_tag(

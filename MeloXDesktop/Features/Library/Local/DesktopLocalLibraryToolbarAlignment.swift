@@ -75,7 +75,11 @@ struct DesktopLocalLibraryToolbarAlignment: NSViewRepresentable {
             guard isEnabled, let toolbar = window?.toolbar else { return }
             let items = toolbar.items
             let first = items.firstIndex { $0.label == "刷新曲库" || $0.toolTip == "增量扫描音乐文件夹" }
-            let search = items.firstIndex { $0 is NSSearchToolbarItem || containsSearch($0.view) }
+            let search = items.firstIndex {
+                $0 is NSSearchToolbarItem || containsSearch($0.view)
+                    || $0.itemIdentifier.rawValue.contains("desktop.content.search")
+                    || $0.label == L10n.string("ui.navigation.search")
+            }
             if let first, let search, first < search {
                 let libraryIDs = Set(items[first..<search].map(\.itemIdentifier))
                 let centered = toolbar.centeredItemIdentifiers.subtracting(libraryIDs)

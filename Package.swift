@@ -1,10 +1,10 @@
 // swift-tools-version: 5.9
 import PackageDescription
 
-// Test harness for the shared production core; the apps continue using their Xcode targets.
+// Test harness for the shared production core; the desktop app uses its Xcode target.
 let package = Package(
     name: "MeloXLocalLibrary",
-    platforms: [.macOS("15.0"), .iOS(.v17)],
+    platforms: [.macOS("15.0")],
     products: [.library(name: "MeloXLocalLibrary", targets: ["MeloXLocalLibrary"])],
     dependencies: [.package(url: "https://github.com/jeonghi/TagLibSwift.git", revision: "a36e48f43a4cea1fd41baa0c90acdb6f35444800")],
     targets: [

@@ -7,6 +7,8 @@ enum DesktopMainWindowMetrics {
     /// Music 1.6.6 grows the ordinary window by exactly 258 points before
     /// mounting the lyrics/up-next inspector.
     static let playerSidePanelWidth: CGFloat = 258
+    static let minimumPlayerSidePanelWidth: CGFloat = 240
+    static let maximumPlayerSidePanelWidth: CGFloat = 480
     static let presentationDuration: TimeInterval = 0.28
     static let presentationAnimation: Animation = .easeInOut(
         duration: presentationDuration

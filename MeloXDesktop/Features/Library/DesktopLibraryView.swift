@@ -4,17 +4,11 @@ import UniformTypeIdentifiers
 private struct DesktopFavoriteSongSearch: ViewModifier {
     @Binding var query: String
     var isEnabled: Bool
-    @State private var isPresented = false
 
     func body(content: Content) -> some View {
         if isEnabled {
             content
-                .searchable(text: $query, isPresented: $isPresented, placement: .toolbar,
-                            prompt: "ui.library.search.prompt")
-                .background {
-                    DesktopCollapsibleSearch(isPresented: isPresented, hasQuery: !query.isEmpty)
-                        .frame(width: 0, height: 0).allowsHitTesting(false)
-                }
+                .modifier(DesktopToolbarSearch(text: $query, prompt: L10n.string("ui.library.search.prompt")))
         } else {
             content
         }

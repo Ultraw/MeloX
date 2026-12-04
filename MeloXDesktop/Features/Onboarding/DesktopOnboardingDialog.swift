@@ -193,7 +193,7 @@ struct DesktopOnboardingDialog: View {
             VStack(alignment: .leading, spacing: 17) {
                 Label("ui.desktop.onboarding.benefit.direct_api", systemImage: "network")
                 Label("ui.onboarding.benefit.local_cookie", systemImage: "lock.macwindow")
-                Label("ui.desktop.onboarding.benefit.independent_interfaces", systemImage: "macbook.and.iphone")
+                Label("ui.desktop.onboarding.benefit.local_library", systemImage: "externaldrive")
             }
             .font(.body)
 

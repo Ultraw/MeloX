@@ -1744,6 +1744,9 @@
 "ui.common.login" = "Sign In";
 "ui.account.not_signed_in" = "Not Signed In to NetEase Cloud Music";
 "ui.desktop.settings.tab.general" = "General";
+"ui.desktop.inspector.lyrics_settings" = "Lyrics Settings…";
+"ui.desktop.inspector.playback_settings" = "Playback and Queue Settings…";
+"ui.desktop.inspector.hide" = "Hide Sidebar";
 "ui.desktop.settings.tab.features" = "Features";
 "ui.desktop.settings.tab.files" = "Files";
 "ui.desktop.settings.tab.advanced" = "Advanced";
@@ -2232,3 +2235,5 @@
 "ui.downloads.files.footer" = "The default filename is “Artist - Title”. Changes apply to newly queued downloads; existing files stay in place. Song IDs are added to conflicting names to prevent overwrites.";
 "ui.error.download.invalid_file_name" = "The download file path is invalid.";
 "ui.error.download.file_name_collision" = "Could not allocate a unique download filename.";
+
+"ui.desktop.onboarding.benefit.local_library" = "Browse your local library independently of the playback queue";

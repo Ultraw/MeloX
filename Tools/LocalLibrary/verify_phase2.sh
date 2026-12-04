@@ -16,6 +16,3 @@ swift test -j 4 --scratch-path build/phase1/SwiftPM 2>&1 | tee "$TASK_BUILD/core
 xcodebuild -project MeloX.xcodeproj -scheme 'MeloX Desktop' -configuration Debug \
   -destination 'platform=macOS' -derivedDataPath build/phase1/DerivedData-macOS \
   -jobs 4 CODE_SIGNING_ALLOWED=NO build 2>&1 | tee "$TASK_BUILD/xcode-macos.log"
-xcodebuild -project MeloX.xcodeproj -scheme MeloX -configuration Debug \
-  -destination 'generic/platform=iOS Simulator' -derivedDataPath build/phase1/DerivedData-iOS \
-  -jobs 4 CODE_SIGNING_ALLOWED=NO build 2>&1 | tee "$TASK_BUILD/xcode-ios.log"

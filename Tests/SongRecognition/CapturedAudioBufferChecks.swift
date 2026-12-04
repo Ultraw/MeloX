@@ -1,8 +1,8 @@
 // PCM fixtures only; no microphone, screen recorder, or system picker is started.
 // Run from the repository root:
 // xcrun swiftc -parse-as-library \
-//   MeloX/Features/SongRecognition/SongRecognitionSampleBuffer.swift \
-//   MeloX/Features/SongRecognition/SongRecognitionCapturedAudioBuffer.swift \
+//   MeloXDesktop/Features/SongRecognition/SongRecognitionSampleBuffer.swift \
+//   MeloXDesktop/Features/SongRecognition/SongRecognitionCapturedAudioBuffer.swift \
 //   Tests/SongRecognition/CapturedAudioBufferChecks.swift \
 //   -o /tmp/melox-captured-audio-checks && /tmp/melox-captured-audio-checks
 import AVFoundation

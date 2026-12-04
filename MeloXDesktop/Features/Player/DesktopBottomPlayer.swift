@@ -15,16 +15,11 @@ struct DesktopGlobalBottomPlayer: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.leading, 24)
-            .padding(.trailing, 24 + reservedTrailingWidth)
+            .padding(.trailing, 24)
             .padding(.bottom, 10)
         }
     }
 
-    private var reservedTrailingWidth: CGFloat {
-        model.ui.inspector == nil
-            ? 0
-            : DesktopMainWindowMetrics.playerSidePanelWidth
-    }
 }
 
 /// Reserves content space for the single player bar rendered by the app shell.

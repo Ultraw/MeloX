@@ -32,5 +32,6 @@ swiftc "${TASK_FLAGS[@]}" -parse-as-library -o "$TASK_BUILD/checks" \
 swiftc "${TASK_FLAGS[@]}" -typecheck "${TASK_MODELS[@]}" "${TASK_CORE[@]}" \
   MeloXDesktop/Features/Library/Local/DesktopLocalMusicStore.swift \
   MeloXDesktop/Features/Library/Local/DesktopLocalMusicView.swift \
-  MeloXDesktop/Features/Library/Local/LocalMusicArtworkView.swift MeloXDesktop/Shared/DesktopArtworkView.swift
+  MeloXDesktop/Features/Library/Local/LocalMusicArtworkView.swift MeloXDesktop/Shared/DesktopArtworkView.swift \
+  MeloXDesktop/Shared/DesktopCollapsibleSearch.swift
 printf '%s\n' 'Production models, local library, and SwiftUI wall typechecks passed.'

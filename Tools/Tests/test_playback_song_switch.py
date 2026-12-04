@@ -34,6 +34,9 @@ struct LocalMusicLibrary {
     static let identifiers = Int.min / 2 ..< Int.min / 4
     func source(for id: Int) async throws -> PlaybackSource { fatalError("Unexpected local source") }
 }
+struct LocalLibraryStore {
+    static let playbackIDs = Int64(Int.min / 2) ..< Int64(Int.min / 4)
+}
 struct PlaybackSource { let quality = 1 }
 struct PlaybackIssue { init(song: Song, error: Error) {} }
 struct Queue { let currentSong: Song? = Song() }
@@ -76,6 +79,7 @@ struct Downloads {
     var duration: Double = 300
     var progress: Double = 73
     var playbackTimelineClock = PlaybackTimelineClock()
+    var localStatistics = LocalPlaybackStatistics()
     var isResolvingSource = false
     var isLoading = false
     var isPlaying = true
@@ -111,20 +115,6 @@ struct Downloads {
     func run(startAt: Double, autoplay: Bool) async {
         await loadCurrentSong(autoplay: autoplay, startAt: startAt)
     }
-#if IOS_LISTEN_TOGETHER
-    func runTransportCheck() async -> Bool {
-        var trackReports = 0
-        var queueReports = 0
-        onListenTogetherTransport = { _, _ in trackReports += 1 }
-        onListenTogetherQueueEdit = { queueReports += 1 }
-
-        await loadCurrentSong(autoplay: true)
-        guard trackReports == 0, queueReports == 0 else { return false }
-
-        await loadCurrentSong(autoplay: true, reportsToRoom: true, queueChanged: true)
-        return trackReports == 1 && queueReports == 1
-    }
-#endif
     func seekWhileResolving(to position: Double) {
         progress = position
         reanchorPlaybackTimeline(to: position, rate: 0)
@@ -161,10 +151,6 @@ struct Downloads {
                 }
             }
         }
-#if IOS_LISTEN_TOGETHER
-        let reportsCorrectly = await Store().runTransportCheck()
-        if !reportsCorrectly { failures += 1 }
-#endif
         if failures > 0 { exit(1) }
         print("PASS: 16 song replacement / resume / pending seek scenarios")
     }
@@ -174,7 +160,7 @@ struct Downloads {
 
 class SongSwitchTests(unittest.TestCase):
     def test_outgoing_progress_cannot_override_new_song_position(self):
-        for app in ("MeloXDesktop", "MeloX"):
+        for app in ("MeloXDesktop",):
             with self.subTest(app=app), tempfile.TemporaryDirectory() as directory:
                 session = ROOT / app / "Core/Playback/Session"
                 source = (session / "PlayerStore.swift").read_text()
@@ -189,10 +175,11 @@ class SongSwitchTests(unittest.TestCase):
                 swift = Path(directory) / "main.swift"
                 swift.write_text(
                     (session / "PlaybackTimelineClock.swift").read_text()
+                    + (ROOT / "MeloXShared/LocalLibrary/Domain/LocalPlaybackStatistics.swift").read_text()
                     + STUBS.replace("// SOURCE_METHODS", methods)
                 )
                 executable = Path(directory) / "regression"
-                flags = ["-D", "IOS_LISTEN_TOGETHER"] if app == "MeloX" else []
+                flags = []
                 compile_result = subprocess.run(
                     ["swiftc", "-parse-as-library", *flags, str(swift), "-o", str(executable)],
                     capture_output=True, text=True,

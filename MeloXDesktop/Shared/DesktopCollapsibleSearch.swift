@@ -1,104 +1,126 @@
 import AppKit
 import SwiftUI
 
-/// Keep SwiftUI's native search field, bindings and suggestions. AppKit renders
-/// an NSSearchToolbarItem as its search button when its idle width is compact.
-struct DesktopCollapsibleSearch: NSViewRepresentable {
-    var isPresented: Bool
-    var hasQuery: Bool
+/// Search belongs to the content toolbar, so a trailing inspector cannot claim
+/// its space or its field editor. The field and focus stay under one owner.
+struct DesktopToolbarSearch: ViewModifier {
+    @Binding var text: String
+    let prompt: String
+    var suggestions: [String] = []
+    var onSubmit: () -> Void = {}
+    var isEnabled = true
+    @State private var isExpanded = false
 
-    func makeCoordinator() -> Coordinator { Coordinator() }
+    private var showsField: Bool { isExpanded || !text.isEmpty }
 
-    func makeNSView(context: Context) -> Probe {
-        let view = Probe()
-        view.windowDidChange = { [weak coordinator = context.coordinator] in coordinator?.attach(to: $0) }
-        return view
-    }
-
-    func updateNSView(_ view: Probe, context: Context) {
-        context.coordinator.isExpanded = isPresented || hasQuery
-        context.coordinator.attach(to: view.window)
-    }
-
-    static func dismantleNSView(_ view: Probe, coordinator: Coordinator) {
-        view.windowDidChange = nil
-        coordinator.detach()
-    }
-
-    final class Probe: NSView {
-        var windowDidChange: ((NSWindow?) -> Void)?
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            windowDidChange?(window)
-        }
-    }
-
-    @MainActor final class Coordinator {
-        var isExpanded = false
-        private weak var window: NSWindow?
-        private weak var searchItem: NSSearchToolbarItem?
-        private var compactWidth: NSLayoutConstraint?
-        private var observer: NSObjectProtocol?
-        private var scheduled = false
-        private var originalPreferredWidth: CGFloat?
-
-        func attach(to window: NSWindow?) {
-            if self.window !== window {
-                detach()
-                self.window = window
-                if let window {
-                    observer = NotificationCenter.default.addObserver(forName: NSWindow.didUpdateNotification,
-                        object: window, queue: .main) { [weak self] _ in
-                        MainActor.assumeIsolated { self?.schedule() }
-                    }
+    func body(content: Content) -> some View {
+        content.toolbar {
+            if isEnabled {
+                if #available(macOS 26.0, *) {
+                    ToolbarSpacer(.flexible)
+                    ToolbarItem(id: "desktop.content.search", placement: .automatic) { searchControl }
+                        .sharedBackgroundVisibility(showsField ? .hidden : .automatic)
+                } else {
+                    ToolbarItem(placement: .automatic) { Spacer() }
+                    ToolbarItem(id: "desktop.content.search", placement: .automatic) { searchControl }
                 }
             }
-            schedule()
         }
+    }
 
-        func detach() {
-            if let observer { NotificationCenter.default.removeObserver(observer) }
-            observer = nil
-            restoreItem()
-            window = nil
+    @ViewBuilder private var searchControl: some View {
+        if showsField {
+            DesktopSearchField(text: $text, isExpanded: $isExpanded, prompt: prompt,
+                               suggestions: suggestions, onSubmit: onSubmit)
+                .frame(width: 320, height: 36)
+                .accessibilityLabel(prompt)
+        } else {
+            Button("ui.navigation.search", systemImage: "magnifyingglass") { isExpanded = true }
+                .help(prompt)
         }
+    }
+}
 
-        private func restoreItem() {
-            compactWidth?.isActive = false
-            compactWidth = nil
-            if let originalPreferredWidth { searchItem?.preferredWidthForSearchField = originalPreferredWidth }
-            originalPreferredWidth = nil
-            searchItem = nil
+private struct DesktopSearchField: NSViewRepresentable {
+    @Binding var text: String
+    @Binding var isExpanded: Bool
+    let prompt: String
+    let suggestions: [String]
+    let onSubmit: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
+
+    func makeNSView(context: Context) -> FocusSearchField {
+        let field = FocusSearchField()
+        field.delegate = context.coordinator
+        field.placeholderString = prompt
+        field.controlSize = .large
+        field.font = .systemFont(ofSize: 13)
+        field.sendsSearchStringImmediately = true
+        field.sendsWholeSearchString = false
+        field.stringValue = text
+        field.setAccessibilityLabel(prompt)
+        return field
+    }
+
+    func updateNSView(_ field: FocusSearchField, context: Context) {
+        let previousSuggestions = context.coordinator.parent.suggestions
+        context.coordinator.parent = self
+        if field.stringValue != text { field.stringValue = text }
+        field.placeholderString = prompt
+        field.setAccessibilityLabel(prompt)
+        if previousSuggestions != suggestions, !suggestions.isEmpty,
+           let editor = field.currentEditor() as? NSTextView {
+            editor.complete(nil)
         }
+    }
 
-        private func schedule() {
-            guard window != nil, !scheduled else { return }
-            scheduled = true
-            DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                self.scheduled = false
-                self.updateWidth()
+    final class FocusSearchField: NSSearchField {
+        private var needsInitialFocus = true
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard let window, needsInitialFocus else { return }
+            needsInitialFocus = false
+            DispatchQueue.main.async { [weak self, weak window] in
+                guard let self, self.window === window else { return }
+                window?.makeFirstResponder(self)
             }
         }
+    }
 
-        private func updateWidth() {
-            guard let item = window?.toolbar?.items.compactMap({ $0 as? NSSearchToolbarItem }).first else {
-                restoreItem()
-                return
+    @MainActor final class Coordinator: NSObject, NSSearchFieldDelegate {
+        var parent: DesktopSearchField
+        init(parent: DesktopSearchField) { self.parent = parent }
+
+        func controlTextDidChange(_ notification: Notification) {
+            guard let field = notification.object as? NSSearchField else { return }
+            parent.text = field.stringValue
+        }
+
+        func controlTextDidEndEditing(_ notification: Notification) {
+            if parent.text.isEmpty { parent.isExpanded = false }
+        }
+
+        func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+            if commandSelector == #selector(NSResponder.cancelOperation(_:)) {
+                parent.text = ""
+                parent.isExpanded = false
+                textView.window?.makeFirstResponder(nil)
+                return true
             }
-            if searchItem !== item {
-                restoreItem()
-                searchItem = item
-                originalPreferredWidth = item.preferredWidthForSearchField
-                item.preferredWidthForSearchField = 340
-                let constraint = item.searchField.widthAnchor.constraint(equalToConstant: 40)
-                // Native search interaction must be able to override the idle width.
-                constraint.priority = .defaultHigh
-                compactWidth = constraint
+            if commandSelector == #selector(NSResponder.insertNewline(_:)) {
+                parent.onSubmit()
+                return true
             }
-            let compact = !isExpanded && item.searchField.currentEditor() == nil
-            if compactWidth?.isActive != compact {
-                compactWidth?.isActive = compact
+            return false
+        }
+
+        func control(_ control: NSControl, textView: NSTextView, completions words: [String],
+                     forPartialWordRange charRange: NSRange, indexOfSelectedItem index: UnsafeMutablePointer<Int>) -> [String] {
+            index.pointee = -1
+            let prefix = (textView.string as NSString).substring(to: charRange.location)
+            return parent.suggestions.map { value in
+                value.hasPrefix(prefix) ? String(value.dropFirst(prefix.count)) : value
             }
         }
     }

@@ -12,7 +12,6 @@ import sys
 
 
 PLATFORM_HEADINGS = {
-    "ios": "iOS + Apple Watch",
     "macos": "macOS",
 }
 LOCALE_HEADINGS = {
@@ -163,8 +162,8 @@ def parse_release_notes(path: Path) -> ReleaseSections:
 
     if not any(platform_has_entries(entries) for entries in sections.values()):
         raise ValueError(
-            "iOS + Apple Watch and macOS release notes cannot both be empty / "
-            "两个平台的更新日志不能同时为空"
+            "macOS release notes cannot be empty / "
+            "macOS 更新日志不能为空"
         )
 
     return sections

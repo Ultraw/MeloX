@@ -28,6 +28,7 @@ struct LyricsSongMetadata {
 struct ResolvedLyrics {
     let lines: [LyricLine]
     let source: LyricSource
+    var plainText: String? = nil
 }
 enum L10n {
     static func string(_ key: String) -> String { key }

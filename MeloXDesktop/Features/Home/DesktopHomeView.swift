@@ -46,10 +46,8 @@ struct DesktopHomeView: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let isInspectorPresented = model.ui.inspector != nil
-            let reservedTrailingWidth = isInspectorPresented
-                ? DesktopMainWindowMetrics.playerSidePanelWidth
-                : 0
+            // The native inspector already reduces the content viewport.
+            let reservedTrailingWidth: CGFloat = 0
             let heroLayout = Metrics.shelfLayout(
                 containerWidth: proxy.size.width,
                 reservedTrailingWidth: reservedTrailingWidth,

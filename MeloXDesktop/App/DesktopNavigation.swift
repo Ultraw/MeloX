@@ -101,6 +101,11 @@ enum DesktopInspector: String, CaseIterable, Identifiable, Hashable {
     var id: Self { self }
 }
 
+enum DesktopPlayerSettingsPage: Hashable {
+    case playback
+    case lyrics
+}
+
 enum DesktopSheet: Identifiable {
     case onboarding
     case account
@@ -134,6 +139,7 @@ final class DesktopUIState {
     }
     var path: [DesktopRoute] = []
     var inspector: DesktopInspector?
+    var requestedPlayerSettingsPage: DesktopPlayerSettingsPage?
     private(set) var retainedInspector: DesktopInspector = .lyrics
     var sheet: DesktopSheet?
     var isSearchPresented = false

@@ -1,6 +1,6 @@
 // Standalone macOS checks using the production client and an isolated URLProtocol.
 // Run from the repository root:
-// xcrun swiftc -parse-as-library MeloX/Core/Networking/NeteaseDirectClient.swift \
+// xcrun swiftc -parse-as-library MeloXDesktop/Core/Networking/NeteaseDirectClient.swift \
 //   Tests/Networking/WEAPITransportChecks.swift -o /tmp/melox-weapi-checks && /tmp/melox-weapi-checks
 // Stubs below supply unrelated app types; no network or account credentials are used.
 import Foundation

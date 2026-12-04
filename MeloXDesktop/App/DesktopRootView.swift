@@ -62,7 +62,8 @@ struct DesktopRootView: View {
         .background {
             ZStack {
                 DesktopMainWindowConfiguration(
-                    isPlayerSidePanelPresented: ui.inspector != nil,
+                    // Native inspector owns its split and window sizing.
+                    isPlayerSidePanelPresented: false,
                     isPlayerPresented: ui.isNowPlayingPresented,
                     isFullScreen: $isWindowFullScreen
                 )

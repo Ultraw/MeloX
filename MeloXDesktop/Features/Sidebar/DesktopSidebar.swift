@@ -2,7 +2,6 @@ import SwiftUI
 
 struct DesktopSidebar: View {
     @Environment(DesktopAppModel.self) private var model
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var sidebarFrame = CGRect(
         x: 8,
         y: 8,
@@ -43,29 +42,6 @@ struct DesktopSidebar: View {
             }
         }
         .tabViewStyle(.sidebarAdaptable)
-        // Keep the player above the native tab/navigation hosts. A pushed
-        // destination can cover overlays owned by an individual tab page.
-        .overlay(alignment: .trailing) {
-            DesktopPlayerSidePanel(
-                selection: ui.retainedInspector,
-                isPresented: ui.inspector != nil
-            )
-            .frame(width: DesktopMainWindowMetrics.playerSidePanelWidth)
-            .offset(
-                x: ui.inspector != nil
-                    ? 0
-                    : DesktopMainWindowMetrics.playerSidePanelWidth
-            )
-            .opacity(ui.inspector != nil ? 1 : 0)
-            .allowsHitTesting(ui.inspector != nil)
-            .accessibilityHidden(ui.inspector == nil)
-            .animation(
-                reduceMotion
-                    ? nil
-                    : DesktopMainWindowMetrics.presentationAnimation,
-                value: ui.inspector != nil
-            )
-        }
         .overlay(alignment: .bottom) {
             DesktopGlobalBottomPlayer()
                 .padding(.leading, max(sidebarFrame.maxX, 0))
@@ -83,6 +59,24 @@ struct DesktopSidebar: View {
                 reservedBottomInset: pinnedFooterHeight
             )
                 .frame(width: 0, height: 0)
+        }
+        // The native inspector reserves space for both content and toolbar.
+        // Attach outside the tab/navigation hosts so it survives navigation.
+        .frame(minWidth: DesktopMainWindowMetrics.minimumContentWidth)
+        .inspector(isPresented: Binding(
+            get: { ui.inspector != nil },
+            set: { if !$0 { ui.inspector = nil } }
+        )) {
+            DesktopPlayerSidePanel(
+                selection: ui.retainedInspector,
+                isPresented: ui.inspector != nil
+            )
+            .inspectorColumnWidth(
+                min: DesktopMainWindowMetrics.minimumPlayerSidePanelWidth,
+                ideal: DesktopMainWindowMetrics.playerSidePanelWidth,
+                max: DesktopMainWindowMetrics.maximumPlayerSidePanelWidth
+            )
+            .interactiveDismissDisabled()
         }
         .onChange(
             of: model.settings.contentFeatures.disabledFeatures

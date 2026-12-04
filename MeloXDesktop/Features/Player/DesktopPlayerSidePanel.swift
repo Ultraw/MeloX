@@ -1,9 +1,9 @@
 import SwiftUI
 
-/// A trailing overlay that keeps the outgoing page mounted through dismissal.
-/// The incoming page is mounted at presentation start so Music's inspector
-/// content and glass surface travel into view as one unit.
+/// Content for the native, resizable trailing inspector.
 struct DesktopPlayerSidePanel: View {
+    @Environment(DesktopAppModel.self) private var model
+    @Environment(\.openSettings) private var openSettings
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var renderingSelection: DesktopInspector?
 
@@ -13,9 +13,26 @@ struct DesktopPlayerSidePanel: View {
     var body: some View {
         surfacedPanel
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .ignoresSafeArea(.container, edges: .top)
             .accessibilityElement(children: .contain)
             .accessibilityLabel(selection.accessibilityTitle)
+            .contentShape(.rect)
+            .contextMenu {
+                Button(LocalizedStringKey(selection == .lyrics ? "ui.desktop.inspector.lyrics_settings" : "ui.desktop.inspector.playback_settings"),
+                       systemImage: "gearshape") {
+                    model.ui.requestedPlayerSettingsPage = selection == .lyrics ? .lyrics : .playback
+                    openSettings()
+                }
+            }
+            .toolbar {
+                if isPresented {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button("ui.desktop.inspector.hide", systemImage: "sidebar.right") {
+                            model.ui.inspector = nil
+                        }
+                        .help(L10n.string("ui.desktop.inspector.hide"))
+                    }
+                }
+            }
             .task(id: renderingRequest) {
                 await updateRenderingSelection()
             }

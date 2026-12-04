@@ -174,7 +174,6 @@ private enum DesktopSearchSource: Hashable {
 struct DesktopSearchView: View {
     @Environment(DesktopAppModel.self) private var model
     @State private var store = DesktopSearchStore()
-    @State private var isSearchPresented = false
 
     private let columns = [
         GridItem(.adaptive(minimum: 150, maximum: 210), spacing: 20)
@@ -237,18 +236,9 @@ struct DesktopSearchView: View {
             isPresented: store.isSearching
         )
         .animation(.smooth(duration: 0.22), value: store.query.isEmpty)
-        .searchable(text: $store.query, isPresented: $isSearchPresented, placement: .toolbar,
-                    prompt: "ui.desktop.search.toolbar_prompt")
-        .background {
-            DesktopCollapsibleSearch(isPresented: isSearchPresented, hasQuery: !store.query.isEmpty)
-                .frame(width: 0, height: 0).allowsHitTesting(false)
-        }
-        .searchSuggestions {
-            ForEach(store.suggestions, id: \.self) { suggestion in
-                Text(verbatim: suggestion).searchCompletion(suggestion)
-            }
-        }
-        .onSubmit(of: .search) { Task { await store.search(using: model) } }
+        .modifier(DesktopToolbarSearch(text: $store.query, prompt: L10n.string("ui.desktop.search.toolbar_prompt"),
+            suggestions: store.suggestions, onSubmit: { Task { await store.search(using: model) } },
+            isEnabled: !model.ui.isNowPlayingPresented))
         .toolbar {
             if !model.ui.isNowPlayingPresented {
                 ToolbarItem(placement: .primaryAction) {

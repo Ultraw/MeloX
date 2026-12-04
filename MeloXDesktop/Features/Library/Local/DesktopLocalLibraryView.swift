@@ -18,7 +18,6 @@ struct DesktopLocalLibraryView: View {
     @AppStorage("localLibrary.v2.columnBrowser") private var showBrowser = true
     @AppStorage("localLibrary.v2.columns") private var savedColumns = "track,title,artist,album,duration,quality,rating,plays"
     @LocalMusicViewState private var query = ""
-    @State private var isSearchPresented = false
     @LocalMusicViewState private var columns = LocalLibraryColumnSelection()
     @LocalMusicViewState private var selectedRows = Set<UUID>()
     @AppStorage("localLibrary.v3.source") private var librarySource = "all"
@@ -177,11 +176,8 @@ struct DesktopLocalLibraryView: View {
     }
     var body: some View {
         content.background(.background).navigationTitle("本地音乐")
-        .searchable(text: $query, isPresented: $isSearchPresented, placement: .toolbar, prompt: "歌曲、专辑、艺人、流派或格式")
-        .background {
-            DesktopCollapsibleSearch(isPresented: isSearchPresented, hasQuery: !query.isEmpty)
-                .frame(width: 0, height: 0).allowsHitTesting(false)
-        }
+        .modifier(DesktopToolbarSearch(text: $query, prompt: "歌曲、专辑、艺人、流派或格式",
+                                      isEnabled: !appModel.ui.isNowPlayingPresented))
         .toolbar {
             if !appModel.ui.isNowPlayingPresented {
                 if #available(macOS 26.0, *) {

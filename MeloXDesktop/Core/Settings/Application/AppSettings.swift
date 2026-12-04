@@ -272,6 +272,8 @@ final class AppSettings {
         static let recognizesClipboardLinksOnLaunch =
             "recognizesClipboardLinksOnLaunch"
         static let checksUpdatesOnLaunch = "checksUpdatesOnLaunch"
+        static let downloadOrganizesByAlbum = "downloadOrganizesByAlbum"
+        static let downloadFilenameTemplate = "downloadFilenameTemplate"
         static let automaticallyCachesFrequentlyPlayedSongs = "automaticallyCachesFrequentlyPlayedSongs"
         static let automaticCachePlaybackThreshold = "automaticCachePlaybackThreshold"
         static let automaticCacheQuality = "automaticCacheQuality"
@@ -1265,6 +1267,16 @@ final class AppSettings {
         didSet { defaults.set(checksUpdatesOnLaunch, forKey: Key.checksUpdatesOnLaunch) }
     }
 
+    var downloadOrganizesByAlbum: Bool {
+        didSet { defaults.set(downloadOrganizesByAlbum, forKey: Key.downloadOrganizesByAlbum) }
+    }
+    var downloadFilenameTemplate: String {
+        didSet { defaults.set(downloadFilenameTemplate, forKey: Key.downloadFilenameTemplate) }
+    }
+    var downloadFilePreferences: DownloadFilePreferences {
+        .init(organizesByAlbum: downloadOrganizesByAlbum, filenameTemplate: downloadFilenameTemplate)
+    }
+
     var automaticallyCachesFrequentlyPlayedSongs: Bool {
         didSet {
             defaults.set(
@@ -1875,6 +1887,9 @@ final class AppSettings {
             forKey: Key.recognizesClipboardLinksOnLaunch
         ) as? Bool ?? Self.defaultRecognizesClipboardLinksOnLaunch
         checksUpdatesOnLaunch = defaults.object(forKey: Key.checksUpdatesOnLaunch) as? Bool ?? true
+        downloadOrganizesByAlbum = defaults.bool(forKey: Key.downloadOrganizesByAlbum)
+        downloadFilenameTemplate = defaults.string(forKey: Key.downloadFilenameTemplate)
+            ?? DownloadFilePreferences.defaultTemplate
         automaticallyCachesFrequentlyPlayedSongs = defaults.object(
             forKey: Key.automaticallyCachesFrequentlyPlayedSongs
         ) as? Bool ?? false

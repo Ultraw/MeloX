@@ -55,6 +55,8 @@ MeloX Desktop 使用为 Mac 原生设计的侧边栏、多栏内容区与常驻�
 
 [功能、截图与验证说明](docs/LOCAL_LIBRARY.md) · [后续计划：安全标签写回、文件整理与 Cover Flow](docs/LOCAL_LIBRARY_ROADMAP.md)
 
+下载文件默认以「歌手 - 歌曲名」平铺保存，设置中可选择按专辑建目录、自定义占位符模板并预览路径。详见[下载保存设置](docs/DOWNLOAD_FILES.md)。
+
 <p align="center">
   <img src="docs/screenshots/local-library/albums-wall.png" alt="本地专辑墙与搜索" width="48%">
   <img src="docs/screenshots/local-library/songs-column-browser.png" alt="本地歌曲列表与年代分栏" width="48%">

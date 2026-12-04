@@ -1,6 +1,26 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+private struct DesktopFavoriteSongSearch: ViewModifier {
+    @Binding var query: String
+    var isEnabled: Bool
+    @State private var isPresented = false
+
+    func body(content: Content) -> some View {
+        if isEnabled {
+            content
+                .searchable(text: $query, isPresented: $isPresented, placement: .toolbar,
+                            prompt: "ui.library.search.prompt")
+                .background {
+                    DesktopCollapsibleSearch(isPresented: isPresented, hasQuery: !query.isEmpty)
+                        .frame(width: 0, height: 0).allowsHitTesting(false)
+                }
+        } else {
+            content
+        }
+    }
+}
+
 struct DesktopLibraryView: View {
     @Environment(DesktopAppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -73,33 +93,8 @@ struct DesktopLibraryView: View {
             trackLocator.reset()
             favoriteSearchText = ""
         }
-        .toolbar {
-            if section == .songs && !model.ui.isNowPlayingPresented {
-                ToolbarItem(placement: .principal) {
-                    HStack(spacing: 8) {
-                        Image(systemName: "magnifyingglass")
-                            .foregroundStyle(.secondary)
-                        TextField("ui.library.search.prompt", text: $favoriteSearchText)
-                            .textFieldStyle(.plain)
-                        if !favoriteSearchText.isEmpty {
-                            Button {
-                                favoriteSearchText = ""
-                            } label: {
-                                Image(systemName: "xmark.circle.fill")
-                                    .foregroundStyle(.secondary)
-                            }
-                            .buttonStyle(.plain)
-                            .help(L10n.string("ui.library.search.clear"))
-                            .accessibilityLabel("ui.library.search.clear")
-                        }
-                    }
-                    .padding(.horizontal, 13)
-                    .frame(width: 332, height: 36)
-                    .background(.regularMaterial, in: .capsule)
-                    .accessibilityElement(children: .contain)
-                }
-            }
-        }
+        .modifier(DesktopFavoriteSongSearch(query: $favoriteSearchText,
+            isEnabled: section == .songs && !model.ui.isNowPlayingPresented))
         .task(id: shouldLoadFavoriteSearch) {
             guard shouldLoadFavoriteSearch else { return }
             await model.library.loadRemainingFavoriteSongs()

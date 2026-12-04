@@ -1059,6 +1059,7 @@
 "ui.search.loading_recommendations" = "正在载入推荐";
 "ui.search.recommendations_failed" = "推荐载入失败";
 "ui.search.prompt" = "音乐内容或网易云链接";
+"ui.desktop.search.toolbar_prompt" = "歌曲、歌手、专辑、歌单或网易云链接";
 "ui.search.failed" = "搜索失败";
 "ui.search.link_failed" = "无法打开链接";
 "ui.error.favorite_failed" = "收藏失败";
@@ -2217,3 +2218,17 @@
 "ui.artist.singles_and_eps" = "单曲与 EP";
 "ui.artist.albums_count" = "%ld 张专辑";
 "ui.artist.songs_count" = "%ld 首歌曲";
+
+/* Download file organization */
+"ui.downloads.files.section" = "下载文件保存";
+"ui.downloads.files.directory_layout" = "目录结构";
+"ui.downloads.files.flat" = "不分目录（默认）";
+"ui.downloads.files.by_album" = "按专辑分目录";
+"ui.downloads.files.filename_template" = "文件名格式";
+"ui.downloads.files.tokens" = "支持 {Artist}/{作者}/{歌手}、{Title}/{歌名}、{Album}/{专辑}、{ID}、{Track}/{曲序}、{Disc}/{碟号}。扩展名自动添加。";
+"ui.downloads.files.invalid_template" = "格式不完整或含未知占位符，下载将使用默认文件名。";
+"ui.downloads.files.preview" = "保存路径预览";
+"ui.downloads.files.reset_template" = "恢复默认文件名";
+"ui.downloads.files.footer" = "默认文件名为“歌手 - 歌曲名”。设置仅影响之后加入下载队列的歌曲；已有下载保持原位置。重名文件会自动添加歌曲 ID，避免覆盖。";
+"ui.error.download.invalid_file_name" = "下载文件路径无效。";
+"ui.error.download.file_name_collision" = "无法为下载文件分配唯一名称。";

@@ -1059,6 +1059,7 @@
 "ui.search.loading_recommendations" = "Loading Recommendations";
 "ui.search.recommendations_failed" = "Could Not Load Recommendations";
 "ui.search.prompt" = "Music or a NetEase Cloud Music Link";
+"ui.desktop.search.toolbar_prompt" = "Songs, artists, albums, playlists or a NetEase link";
 "ui.search.failed" = "Search Failed";
 "ui.search.link_failed" = "Could Not Open Link";
 "ui.error.favorite_failed" = "Favorite Operation Failed";
@@ -2217,3 +2218,17 @@
 "ui.artist.singles_and_eps" = "Singles & EPs";
 "ui.artist.albums_count" = "%ld Albums";
 "ui.artist.songs_count" = "%ld Songs";
+
+/* Download file organization */
+"ui.downloads.files.section" = "Downloaded File Organization";
+"ui.downloads.files.directory_layout" = "Folder Layout";
+"ui.downloads.files.flat" = "No Subfolders (Default)";
+"ui.downloads.files.by_album" = "Group by Album";
+"ui.downloads.files.filename_template" = "Filename Format";
+"ui.downloads.files.tokens" = "Tokens: {Artist}, {Title}, {Album}, {ID}, {Track}, {Disc}. The file extension is added automatically.";
+"ui.downloads.files.invalid_template" = "Incomplete or unknown placeholders. Downloads will use the default filename.";
+"ui.downloads.files.preview" = "Save Path Preview";
+"ui.downloads.files.reset_template" = "Reset Filename Format";
+"ui.downloads.files.footer" = "The default filename is “Artist - Title”. Changes apply to newly queued downloads; existing files stay in place. Song IDs are added to conflicting names to prevent overwrites.";
+"ui.error.download.invalid_file_name" = "The download file path is invalid.";
+"ui.error.download.file_name_collision" = "Could not allocate a unique download filename.";

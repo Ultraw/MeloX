@@ -8,6 +8,7 @@ struct DesktopLocalMusicView: View {
     @LocalMusicViewState private var store: DesktopLocalMusicStore
     @AppStorage("localLibrary.browseMode") private var savedMode = Mode.albums.rawValue
     @LocalMusicViewState private var filter = LocalMusicFilter()
+    @State private var isSearchPresented = false
     @LocalMusicViewState private var sort = LocalMusicSort.title
     @LocalMusicViewState private var selectedAlbumID: Int?
     @LocalMusicViewState private var selectedArtistID: Int?
@@ -65,7 +66,11 @@ struct DesktopLocalMusicView: View {
         }
         .background(.background)
         .navigationTitle("本地音乐")
-        .searchable(text: $filter.query, prompt: "搜索歌曲、歌手或专辑")
+        .searchable(text: $filter.query, isPresented: $isSearchPresented, placement: .toolbar, prompt: "搜索歌曲、歌手或专辑")
+        .background {
+            DesktopCollapsibleSearch(isPresented: isSearchPresented, hasQuery: !filter.query.isEmpty)
+                .frame(width: 0, height: 0).allowsHitTesting(false)
+        }
         .task { await store.load() }
         .fileImporter(isPresented: $importing, allowedContentTypes: contentTypes,
                       allowsMultipleSelection: importKind == .audio) { result in

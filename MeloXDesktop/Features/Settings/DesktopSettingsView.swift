@@ -497,6 +497,7 @@ private struct DesktopFileSettingsView: View {
     var body: some View {
         @Bindable var settings = model.settings
 
+        ScrollView {
         Form {
             Section("ui.settings.storage.title") {
                 LabeledContent("ui.settings.storage.downloads_cache") { Text(bytes(usage.downloadsBytes)) }
@@ -528,6 +529,8 @@ private struct DesktopFileSettingsView: View {
                     Task { await refreshUsage() }
                 }
             }
+
+            DownloadFileSettingsSection(settings: settings)
 
             Section("ui.desktop.settings.automatic_cache") {
                 Toggle("ui.desktop.settings.automatic_cache.enabled", isOn: $settings.automaticallyCachesFrequentlyPlayedSongs)
@@ -567,6 +570,7 @@ private struct DesktopFileSettingsView: View {
         }
         .formStyle(.columns)
         .padding()
+        }
         .task { await refreshUsage() }
     }
 

@@ -3,6 +3,7 @@ import SwiftUI
 struct StorageManagementView: View {
     @Environment(DownloadStore.self) private var downloads
     @Environment(PlayerStore.self) private var player
+    @Environment(AppSettings.self) private var settings
 
     @State private var model = StorageManagementModel()
 
@@ -10,6 +11,9 @@ struct StorageManagementView: View {
         List {
             overviewSection
             storageItemsSection
+            if AppFeatureAvailability.downloads {
+                DownloadFileSettingsSection(settings: settings)
+            }
             cacheCleanupSection
             maintenanceSection
             if AppFeatureAvailability.downloads {

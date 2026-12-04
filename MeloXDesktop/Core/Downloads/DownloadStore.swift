@@ -23,6 +23,7 @@ final class DownloadStore {
         let requestID: UUID
         let song: Song
         let quality: MusicQuality
+        let filePreferences: DownloadFilePreferences
     }
 
     private(set) var downloads: [DownloadedSong]
@@ -127,8 +128,9 @@ final class DownloadStore {
             removeMissingDownload(songID: songID)
             return nil
         }
+        guard let url = try? storage.fileURL(fileName: download.fileName) else { return nil }
         return PlaybackSource(
-            url: storage.fileURL(fileName: download.fileName),
+            url: url,
             bitrate: download.bitrate,
             format: download.format,
             quality: download.quality
@@ -170,7 +172,8 @@ final class DownloadStore {
                 QueuedDownload(
                     requestID: requestID,
                     song: song,
-                    quality: quality
+                    quality: quality,
+                    filePreferences: settings.downloadFilePreferences
                 )
             )
         }
@@ -342,7 +345,8 @@ final class DownloadStore {
     private func download(
         _ song: Song,
         quality: MusicQuality,
-        requestID: UUID
+        requestID: UUID,
+        filePreferences: DownloadFilePreferences
     ) async {
         defer {
             if requestIDs[song.id] == requestID {
@@ -378,7 +382,10 @@ final class DownloadStore {
                 from: temporaryURL,
                 songID: song.id,
                 format: source.format,
-                sourceURL: source.url
+                sourceURL: source.url,
+                metadata: .init(id: song.id, title: song.name, artist: song.artists.map(\.name).joined(separator: ", "),
+                                album: song.album?.name ?? "", track: song.trackNumber, disc: song.disc),
+                preferences: filePreferences
             )
 
             let completedDownload = DownloadedSong(
@@ -452,7 +459,8 @@ final class DownloadStore {
                 await self?.download(
                     queuedDownload.song,
                     quality: queuedDownload.quality,
-                    requestID: queuedDownload.requestID
+                    requestID: queuedDownload.requestID,
+                    filePreferences: queuedDownload.filePreferences
                 )
             }
         }

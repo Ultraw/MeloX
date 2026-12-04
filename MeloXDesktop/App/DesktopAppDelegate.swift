@@ -4,6 +4,12 @@ import AppKit
 final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
     let model = DesktopAppModel()
 
+    #if DEBUG
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        Task { await DesktopLibraryIntegrationCheck.run(model: model) }
+    }
+    #endif
+
     func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
         let menu = NSMenu()
         menu.autoenablesItems = false

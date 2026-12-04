@@ -19,3 +19,7 @@ vendor/QRCode/build/
 
 vendor/AudioStreaming/.build/
 vendor/AudioStreaming/.swiftpm/
+
+# Local SwiftPM core verification
+.build/
+.swiftpm/

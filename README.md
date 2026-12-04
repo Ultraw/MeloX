@@ -49,6 +49,17 @@ MeloX Desktop 使用为 Mac 原生设计的侧边栏、多栏内容区与常驻�
   <img src="https://melox.luoxe.cn/mac/account.png" alt="MeloX Desktop 账号页面" width="48%">
 </p>
 
+### 本地音乐仓库（开发分支）
+
+新增本地歌手／专辑／歌曲照片墙与列表、年代分栏浏览、首字母索引、智能播放列表，以及收藏、评分、普通歌单和分层右键管理。FLAC 等音频由独立 SwiftData 曲库索引，复用桌面播放器；浏览筛选与播放队列解耦。
+
+[功能、截图与验证说明](docs/LOCAL_LIBRARY.md) · [后续计划：安全标签写回、文件整理与 Cover Flow](docs/LOCAL_LIBRARY_ROADMAP.md)
+
+<p align="center">
+  <img src="docs/screenshots/local-library/albums-wall.png" alt="本地专辑墙与搜索" width="48%">
+  <img src="docs/screenshots/local-library/songs-column-browser.png" alt="本地歌曲列表与年代分栏" width="48%">
+</p>
+
 ### 基础页面
 
 <p align="center">

@@ -1,21 +1,12 @@
 import AVFoundation
 import Foundation
 
-nonisolated struct LocalMusicTrack: Codable, Identifiable {
-    let id: Int
-    let title: String
-    let artist: String?
-    let album: String?
-    let durationMS: Int
-    let fileExtension: String
-    let location: LocalMusicLocation?
-}
-
 extension LocalMusicTrack {
     var song: Song {
         Song(id: id, name: title,
-             artists: artist.map { [Artist(id: id, name: $0)] } ?? [],
-             album: album.map { Album(id: id, name: $0) }, durationMS: durationMS)
+             artists: artist.map { [Artist(id: artistID, name: $0)] } ?? [],
+             album: album.map { Album(id: albumID, name: $0, picURL: artworkURL?.absoluteString) },
+             durationMS: durationMS, trackNumber: trackNumber, disc: discNumber.map(String.init))
     }
 }
 
@@ -25,9 +16,14 @@ actor LocalMusicLibrary {
     nonisolated static let identifiers = Int.min / 2 ..< Int.min / 4
     let root: URL
     var scanInProgress = false
+    private var cachedIndex: LocalMusicIndex?
 
-    init(root: URL = URL.applicationSupportDirectory.appending(path: "LocalMusic")) {
-        self.root = root
+    init(root: URL? = nil) {
+        #if os(macOS) && canImport(TagLibSwift)
+        self.root = root ?? LocalLibraryRuntime.shared.legacyRoot
+        #else
+        self.root = root ?? URL.applicationSupportDirectory.appending(path: "LocalMusic")
+        #endif
     }
 
     var folders: LocalMusicFolders {
@@ -35,12 +31,12 @@ actor LocalMusicLibrary {
     }
 
     func tracks() throws -> [LocalMusicTrack] {
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        let folders = try FileManager.default.contentsOfDirectory(
-            at: root, includingPropertiesForKeys: nil, options: .skipsHiddenFiles
-        )
-        return try folders.map { try readTrack(in: $0) }
-            .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        if cachedIndex == nil {
+            let index = try LocalMusicIndex(directory: root)
+            try index.synchronize(root: root)
+            cachedIndex = index
+        }
+        return try cachedIndex!.tracks()
     }
 
     func importFile(_ url: URL) async throws {
@@ -53,44 +49,88 @@ actor LocalMusicLibrary {
         let ext = url.pathExtension.lowercased()
         let audio = staging.appending(path: "audio").appendingPathExtension(ext)
         try manager.copyItem(at: url, to: audio)
-        let track = try await Self.readMetadata(
+        let id = newID()
+        var track = try await Self.readMetadata(
             at: audio, fallbackTitle: url.deletingPathExtension().lastPathComponent,
-            id: Int.random(in: Self.identifiers), location: nil
+            id: id, location: nil, artworkDirectory: staging,
+            sidecarDirectory: url.deletingLastPathComponent()
         )
+        if let artwork = track.artworkPath {
+            track.artworkPath = folder(id).appending(path: URL(fileURLWithPath: artwork).lastPathComponent).path
+        }
         try save(track, in: staging)
         try manager.moveItem(at: staging, to: folder(track.id))
-    }
-
-    static func readMetadata(at url: URL, fallbackTitle: String, id: Int,
-                             location: LocalMusicLocation?) async throws -> LocalMusicTrack {
-        let asset = AVURLAsset(url: url)
-        guard try await !asset.loadTracks(withMediaType: .audio).isEmpty else {
-            throw CocoaError(.fileReadCorruptFile)
-        }
-        let metadata = try await asset.load(.commonMetadata)
-        func value(for key: AVMetadataKey) async -> String? {
-            let item = AVMetadataItem.metadataItems(from: metadata, withKey: key, keySpace: .common).first
-            return try? await item?.load(.stringValue)
-        }
-        let duration = try await asset.load(.duration).seconds
-        return LocalMusicTrack(
-            id: id,
-            title: await value(for: .commonKeyTitle) ?? fallbackTitle,
-            artist: await value(for: .commonKeyArtist), album: await value(for: .commonKeyAlbumName),
-            durationMS: duration.isFinite ? Int(duration * 1_000) : 0, fileExtension: url.pathExtension.lowercased(),
-            location: location
-        )
+        cachedIndex = nil
     }
 
     func save(_ track: LocalMusicTrack, in directory: URL) throws {
-        try JSONEncoder().encode(track).write(to: directory.appending(path: "track.json"), options: .atomic)
+        let data = try JSONEncoder().encode(track)
+        let record = directory.appending(path: "track.json")
+        if let previous = try? Data(contentsOf: record), previous != data {
+            let backup = root.appending(path: ".backups/\(track.id)")
+            try FileManager.default.createDirectory(at: backup, withIntermediateDirectories: true)
+            try previous.write(to: backup.appending(path: UUID().uuidString + ".json"), options: .atomic)
+        }
+        try data.write(to: record, options: .atomic)
+        if directory.standardizedFileURL == folder(track.id).standardizedFileURL {
+            do {
+                let date = try record.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+                try cachedIndex?.save(track, modified: date?.timeIntervalSince1970 ?? 0)
+            } catch { cachedIndex = nil; throw error }
+        }
     }
 
+    /// Move managed copies and their metadata to a recoverable archive; referenced originals are untouched.
     func remove(_ id: Int) throws {
-        try FileManager.default.removeItem(at: folder(id))
+        let archive = root.appending(path: ".removed")
+        try FileManager.default.createDirectory(at: archive, withIntermediateDirectories: true)
+        try FileManager.default.moveItem(at: folder(id), to: archive.appending(path: "\(id)-\(UUID().uuidString)"))
+        do { try cachedIndex?.remove(id) }
+        catch { cachedIndex = nil; throw error }
     }
 
-    func source(for id: Int) throws -> PlaybackSource {
+    func newID() -> Int {
+        var id = Int.random(in: Self.identifiers)
+        while FileManager.default.fileExists(atPath: folder(id).path) { id = Int.random(in: Self.identifiers) }
+        return id
+    }
+
+    func setArtwork(_ url: URL, for ids: Set<Int>) throws {
+        guard !scanInProgress else { throw CocoaError(.fileLocking) }
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let data = try Data(contentsOf: url)
+        let artwork = try LocalMusicArtworkCache.save(data, in: root.appending(path: ".artwork"))
+        for var track in try tracks() where ids.contains(track.id) {
+            track.customArtworkPath = artwork.path
+            try save(track, in: folder(track.id))
+        }
+    }
+
+    func refresh() async throws {
+        var firstError: Error?
+        let roots = try folders.urls()
+        for url in roots.values {
+            do { try await scan(url, refreshMetadata: true) }
+            catch { if firstError == nil { firstError = error } }
+        }
+        for existing in try tracks() where existing.location == nil {
+            do {
+                let audio = folder(existing.id).appending(path: "audio").appendingPathExtension(existing.fileExtension)
+                var updated = try await Self.readMetadata(at: audio, fallbackTitle: existing.title, id: existing.id,
+                    location: nil, artworkDirectory: folder(existing.id))
+                updated.addedAt = existing.addedAt ?? .distantPast
+                updated.customArtworkPath = existing.customArtworkPath
+                try save(updated, in: folder(existing.id))
+            } catch { if firstError == nil { firstError = error } }
+        }
+        if let firstError { throw firstError }
+    }
+
+    func source(for id: Int) async throws -> PlaybackSource {
+        #if os(macOS) && canImport(TagLibSwift)
+        if let source = try await LocalLibraryRuntime.shared.source(id) { return source }
+        #endif
         let directory = folder(id)
         let track = try readTrack(in: directory)
         let ext = track.fileExtension

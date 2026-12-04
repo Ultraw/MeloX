@@ -6,9 +6,11 @@ struct DesktopRouteView: View {
     var body: some View {
         switch route {
         case .album(let id):
-            DesktopAlbumDetailView(albumID: id)
+            if LocalMusicTrack.entityIdentifiers.contains(id) || LocalMusicLibrary.identifiers.contains(id) { DesktopLocalMusicPage(albumID: id) }
+            else { DesktopAlbumDetailView(albumID: id) }
         case .artist(let id):
-            DesktopArtistDetailView(artistID: id)
+            if LocalMusicTrack.entityIdentifiers.contains(id) || LocalMusicLibrary.identifiers.contains(id) { DesktopLocalMusicPage(artistID: id) }
+            else { DesktopArtistDetailView(artistID: id) }
         case .dailySongs:
             DesktopPersonalizedPlaylistView(kind: .dailySongs)
         case .privateRoaming:

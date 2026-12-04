@@ -12,19 +12,21 @@ import Foundation
         var liked: Set<Int> = []
         var songs: [LocalCloudSong] = []
         var reads = 0
+        var writes = 0
         var pauseNext = true
         var paused: CheckedContinuation<Void, Never>?
         func account() -> LocalCloudAccount? { identity }
         func favorites(refresh: Bool) async throws -> LocalCloudFavoriteSnapshot {
             guard let identity else { throw LocalCloudFavoriteError.loginRequired }
             reads += 1
-            let snapshot = LocalCloudFavoriteSnapshot(account: identity, likedIDs: liked, songs: songs)
+            let snapshot = LocalCloudFavoriteSnapshot(account: identity, likedIDs: liked, songs: songs.filter { liked.contains($0.id) })
             if pauseNext { pauseNext = false; await withCheckedContinuation { paused = $0 } }
             return snapshot
         }
         func search(_ query: String) -> [LocalCloudSong] { songs }
         func setFavorite(_ song: LocalCloudSong, enabled: Bool, account: LocalCloudAccount) {
-            preconditionFailure("Refreshing must never write cloud favorites")
+            writes += 1
+            if enabled { liked.insert(song.id) } else { liked.remove(song.id) }
         }
         func isPaused() -> Bool { paused != nil }
         func publish(_ song: LocalCloudSong) { songs = [song]; liked = [song.id] }
@@ -61,11 +63,37 @@ import Foundation
         _ = await controller.sync(force: true)
         reads = await remote.reads
         precondition(reads == 3, "Manual refresh must bypass the 60-second throttle")
+        let initialWrites = await remote.writes
+        precondition(initialWrites == 0, "Refreshing must never write cloud favorites")
+        var unmatched = track
+        unmatched.id = UUID(); unmatched.playbackID += 1
+        unmatched.relativePath = "noise.flac"; unmatched.fileURL = folder.fileURL.appending(path: unmatched.relativePath)
+        unmatched.metadata.title = "两小时白噪音"; unmatched.metadata.artist = nil
+        try await store.apply([unmatched], folderID: folder.id)
+        try await store.setLocalSongFavorites([unmatched.id], enabled: true)
+        await controller.syncLocalChoices([unmatched], enabled: true)
+        _ = await controller.sync(force: true)
+        let localOnly = await store.snapshot()
+        precondition(localOnly.userContent.favorites.contains(.init(kind: .song, key: unmatched.id.uuidString)))
+        precondition(localOnly.userContent.cloudSongs[unmatched.id] == nil)
+        let skippedWrites = await remote.writes
+        precondition(skippedWrites == 0, "No match must remain local without a cloud write")
+        try await store.setLocalSongFavorites([track.id], enabled: false)
+        await controller.syncLocalChoices([track], enabled: false)
+        let linked = await store.snapshot()
+        precondition(!linked.userContent.favorites.contains(.init(kind: .song, key: track.id.uuidString)))
+        precondition(linked.userContent.localFavoriteChoices[track.id] == nil)
+        let linkedWrites = await remote.writes
+        precondition(linkedWrites == 1, "Confirmed associations still synchronize")
         await remote.logOut()
         let loggedOut = await controller.sync(force: true)
         precondition(!loggedOut)
         let preserved = await store.snapshot()
-        precondition(preserved.userContent.favorites == state.userContent.favorites, "Failed refresh must preserve existing hearts")
-        print("PASS: queued explicit refresh, fresh-track matching, polling throttle, forced server read, logged-out preservation")
+        precondition(preserved.userContent.favorites == linked.userContent.favorites, "Failed refresh must preserve existing hearts")
+        try await store.setLocalSongFavorites([unmatched.id], enabled: false)
+        await controller.syncLocalChoices([unmatched], enabled: false)
+        let offline = await store.snapshot()
+        precondition(!offline.userContent.favorites.contains(.init(kind: .song, key: unmatched.id.uuidString)))
+        print("PASS: queued refresh, fresh-track matching, throttle, local-only favorite, optional association, logged-out local changes")
     }
 }

@@ -74,8 +74,8 @@ nonisolated enum LocalCloudFavoriteError: LocalizedError {
     }
 }
 
-/// Remote writes are acknowledged before a local heart changes. Refresh only pulls;
-/// existing local favorites are never automatically uploaded to an account.
+/// Cloud acknowledgements release matching local choice overrides. Refresh only
+/// pulls; existing local favorites are never automatically uploaded to an account.
 actor LocalCloudFavoriteBridge {
     let store: LocalLibraryStore
     let remote: any LocalCloudFavoriteRemote

@@ -275,11 +275,6 @@ struct DesktopLocalLibraryView: View {
             DesktopLocalPlaylistEditor(playlist: draft.playlist) { await model.saveManual($0) }
         }
         .sheet(item: $infoSelection) { DesktopLibraryInfoSheet(selection: $0) }
-        .sheet(isPresented: Binding(get: { model.cloudFavorites?.matches.isEmpty == false }, set: { if !$0 { model.cloudFavorites?.cancelMatching() } })) {
-            if let controller = model.cloudFavorites, let match = controller.matches.first {
-                DesktopCloudSongMatchSheet(controller: controller, match: match).id(match.id)
-            }
-        }
         .sheet(item: $removalSelection) { selection in
             DesktopLibraryRemovalSheet(selection: selection, protectedPlaybackID: appModel.player.currentSong?.id) { trash in
                 if trash, selection.tracks.contains(where: { Int($0.playbackID) == appModel.player.currentSong?.id }) {
@@ -546,7 +541,6 @@ struct DesktopLocalLibraryView: View {
             title: track.title, rating: track.rating,
             isFavorite: model.snapshot.userContent.favorites.contains(.init(kind: .song, key: track.id.uuidString)),
             favoriteHint: model.cloudFavorites?.hint(for: track, state: model.snapshot) ?? "网易云收藏待同步",
-            favoriteBusy: model.cloudFavorites?.working == true,
             isReadOnly: model.busy || model.snapshot.readOnlyReason != nil,
             rate: { await model.rate($0, ids: [track.id]) },
             toggleFavorite: { await model.favorite(.init(scope: .songs, title: track.title, tracks: [track])) }
@@ -709,7 +703,6 @@ private struct DesktopSongFeedback: View {
     let rating: Int
     let isFavorite: Bool
     let favoriteHint: String
-    let favoriteBusy: Bool
     let isReadOnly: Bool
     let rate: (Int) async -> Void
     let toggleFavorite: () async -> Void
@@ -757,7 +750,6 @@ private struct DesktopSongFeedback: View {
             }
             .buttonStyle(.plain)
             .help((isFavorite ? "取消收藏" : "收藏歌曲") + " · " + favoriteHint)
-            .disabled(favoriteBusy)
             .accessibilityLabel("\(isFavorite ? "取消收藏" : "收藏歌曲")：\(title)")
             .accessibilityValue(isFavorite ? "已收藏" : "未收藏")
         }

@@ -36,9 +36,12 @@ nonisolated struct LocalLibraryUserContent: Codable, Equatable, Sendable {
     // for recovery rather than silently falling back to permanent deletion.
     var pendingTrash: Set<UUID> = []
     var cloudSongs: [UUID: LocalCloudSongLink] = [:]
+    // Explicit local choices survive absent matches and failed cloud writes.
+    // A matching cloud acknowledgement releases the override for normal sync.
+    var localFavoriteChoices: [UUID: Bool] = [:]
 
     init() {}
-    private enum CodingKeys: String, CodingKey { case favorites, playlists, removals, pendingTrash, cloudSongs }
+    private enum CodingKeys: String, CodingKey { case favorites, playlists, removals, pendingTrash, cloudSongs, localFavoriteChoices }
     init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         favorites = try values.decodeIfPresent(Set<LocalLibraryFavorite>.self, forKey: .favorites) ?? []
@@ -46,6 +49,7 @@ nonisolated struct LocalLibraryUserContent: Codable, Equatable, Sendable {
         removals = try values.decodeIfPresent([LocalLibraryRemoval].self, forKey: .removals) ?? []
         pendingTrash = try values.decodeIfPresent(Set<UUID>.self, forKey: .pendingTrash) ?? []
         cloudSongs = try values.decodeIfPresent([UUID: LocalCloudSongLink].self, forKey: .cloudSongs) ?? [:]
+        localFavoriteChoices = try values.decodeIfPresent([UUID: Bool].self, forKey: .localFavoriteChoices) ?? [:]
     }
 
     func excludes(path: String, fingerprint: LocalFileFingerprint) -> Bool {

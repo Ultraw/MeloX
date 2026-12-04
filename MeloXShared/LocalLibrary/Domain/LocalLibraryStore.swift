@@ -157,6 +157,17 @@ actor LocalLibraryStore {
             else { next.userContent.favorites.subtract(favorites) }
         }
     }
+    func setLocalSongFavorites(_ ids: Set<UUID>, enabled: Bool) async throws {
+        try await mutate { next in
+            guard ids.isSubset(of: Set(next.tracks.map(\.id))) else { throw LocalLibraryError.conflict }
+            for id in ids {
+                let key = LocalLibraryFavorite(kind: .song, key: id.uuidString)
+                next.userContent.localFavoriteChoices[id] = enabled
+                if enabled { next.userContent.favorites.insert(key) }
+                else { next.userContent.favorites.remove(key) }
+            }
+        }
+    }
     func linkCloudSong(_ song: LocalCloudSong, track: LocalTrack) async throws {
         try await mutate { next in
             let link = LocalCloudSongLink(song: song, track: track)
@@ -174,7 +185,8 @@ actor LocalLibraryStore {
                 }
                 guard let link = next.userContent.cloudSongs[track.id], link.matches(track) else { continue }
                 let key = LocalLibraryFavorite(kind: .song, key: track.id.uuidString)
-                if likedIDs.contains(link.song.id) { next.userContent.favorites.insert(key) }
+                let enabled = next.userContent.localFavoriteChoices[track.id] ?? likedIDs.contains(link.song.id)
+                if enabled { next.userContent.favorites.insert(key) }
                 else { next.userContent.favorites.remove(key) }
             }
         }
@@ -183,7 +195,9 @@ actor LocalLibraryStore {
         try await mutate { next in
             for track in next.tracks {
                 guard let link = next.userContent.cloudSongs[track.id], link.matches(track), link.song.id == songID else { continue }
+                if let choice = next.userContent.localFavoriteChoices[track.id], choice != enabled { continue }
                 let key = LocalLibraryFavorite(kind: .song, key: track.id.uuidString)
+                next.userContent.localFavoriteChoices[track.id] = nil
                 if enabled { next.userContent.favorites.insert(key) }
                 else { next.userContent.favorites.remove(key) }
             }

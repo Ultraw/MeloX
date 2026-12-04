@@ -92,12 +92,13 @@ final class DesktopLibraryModel {
         do {
             let enabled = !selection.favoriteKeys.isSubset(of: snapshot.userContent.favorites)
             if selection.scope == .songs {
-                guard let cloudFavorites else { throw LocalCloudFavoriteError.loginRequired }
-                try await cloudFavorites.toggle(selection.tracks, enabled: enabled)
+                try await store.setLocalSongFavorites(selection.ids, enabled: enabled)
             } else { try await store.setFavorite(selection.favoriteKeys, enabled: enabled) }
             await reload()
-            if selection.scope == .songs, cloudFavorites?.matches.isEmpty == false { notice = "请选择网易云对应版本" }
-            else { notice = enabled ? "已收藏\(selection.objectName)" : "已取消收藏\(selection.objectName)" }
+            notice = enabled ? "已收藏\(selection.objectName)" : "已取消收藏\(selection.objectName)"
+            if selection.scope == .songs, let cloudFavorites {
+                Task { await cloudFavorites.syncLocalChoices(selection.tracks, enabled: enabled) }
+            }
         } catch { self.error = error.localizedDescription }
     }
     func configureCloudFavorites(api: NeteaseAPI, library: LibraryStore, settings: AppSettings) {

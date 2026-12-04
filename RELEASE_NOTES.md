@@ -5,7 +5,7 @@
 ### 简体中文
 
 - 新增曲目卡片五点评分和红色收藏爱心，最小封面档保持同排。
-- 新增网易云曲目收藏匹配与双向同步；登录后刷新曲库会重新匹配全库，版本不明确时先确认对应歌曲。
+- 本地收藏直接保存数据库；有确定的网易云匹配时自动关联并同步，无匹配或离线时仍可收藏，刷新不清除本地选择。
 - 新增智能歌单管理，支持新增、删除、修改名称与筛选条件，并预览当前匹配数量。
 - 将本 fork 整理为 macOS 桌面版，移除移动端独立目标及其构建发布流程，保留桌面依赖与原有版权声明。
 - 新增独立持久化的本地曲库、多文件夹增量扫描、音频标签读取和封面缓存。
@@ -19,7 +19,7 @@
 ### English
 
 - Added compact five-dot track ratings and red favorite hearts that stay on one line at the smallest artwork size.
-- Added NetEase favorite matching and two-way sync; refreshing a signed-in library rematches all local tracks, with version selection for uncertain matches.
+- Save local favorites immediately; automatically link and sync confirmed NetEase matches, while unmatched or offline favorites remain available and survive refreshes.
 - Added a smart playlist manager for creating, deleting and editing names and rules, with a live matching-track count.
 - Made this fork macOS-only, removing independent mobile targets and their build/release flows while retaining desktop dependencies and original notices.
 - Added a persistent local library, incremental scanning across multiple folders, audio-tag reading and artwork caching.

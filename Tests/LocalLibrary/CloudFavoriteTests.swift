@@ -83,6 +83,7 @@ final class CloudFavoriteTests: XCTestCase {
         let (state, track, song) = fixture()
         let old = Data("{\"favorites\":[],\"playlists\":[],\"removals\":[],\"pendingTrash\":[]}".utf8)
         XCTAssertTrue(try JSONDecoder().decode(LocalLibraryUserContent.self, from: old).cloudSongs.isEmpty)
+        XCTAssertTrue(try JSONDecoder().decode(LocalLibraryUserContent.self, from: old).localFavoriteChoices.isEmpty)
         let root = FileManager.default.temporaryDirectory.appending(path: "MeloX-Cloud-Link-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
         let store = try await LocalLibraryDatabase.open(at: root)
@@ -93,6 +94,61 @@ final class CloudFavoriteTests: XCTestCase {
         let after = await reopened.snapshot()
         XCTAssertEqual(after.userContent.cloudSongs[track.id]?.song, song)
         XCTAssertTrue(heart(after, track: track)); XCTAssertEqual(after.tracks[0].rating, 3)
+    }
+    func testUnmatchedLocalFavoritePersistsWithoutCloudAssociation() async throws {
+        let (state, track, _) = fixture()
+        let root = FileManager.default.temporaryDirectory.appending(path: "MeloX-Local-Heart-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try await LocalLibraryDatabase.open(at: root)
+        try await store.register(state.folders[0]); try await store.apply([track], folderID: track.folderID)
+        try await store.setLocalSongFavorites([track.id], enabled: true)
+        let bridge = LocalCloudFavoriteBridge(store: store, remote: Remote(songs: [], liked: []))
+        _ = try await bridge.refresh(force: true)
+        let reopened = try await LocalLibraryDatabase.open(at: root)
+        let after = await reopened.snapshot()
+        XCTAssertTrue(heart(after, track: track))
+        XCTAssertEqual(after.userContent.localFavoriteChoices[track.id], true)
+        XCTAssertNil(after.userContent.cloudSongs[track.id])
+    }
+    func testCloudFailureAndLaterPullKeepExplicitLocalFavorite() async throws {
+        let (state, track, song) = fixture()
+        let store = try await LocalLibraryStore.open(persistence: Memory(state))
+        let remote = Remote(songs: [song], liked: [])
+        let bridge = LocalCloudFavoriteBridge(store: store, remote: remote)
+        try await store.setLocalSongFavorites([track.id], enabled: true)
+        await remote.configure(fail: true)
+        let identity = await remote.account()
+        let account = try XCTUnwrap(identity)
+        do { try await bridge.set(song, for: track, enabled: true, account: account); XCTFail() } catch { }
+        _ = try await bridge.refresh(force: true)
+        let after = await store.snapshot()
+        XCTAssertTrue(heart(after, track: track))
+        XCTAssertEqual(after.userContent.localFavoriteChoices[track.id], true)
+    }
+    func testOlderAcknowledgementCannotUndoNewerLocalClick() async throws {
+        let (state, track, song) = fixture()
+        let store = try await LocalLibraryStore.open(persistence: Memory(state))
+        try await store.linkCloudSong(song, track: track)
+        try await store.setLocalSongFavorites([track.id], enabled: true)
+        try await store.setLocalSongFavorites([track.id], enabled: false)
+        try await store.setCloudFavorite(songID: song.id, enabled: true)
+        var after = await store.snapshot()
+        XCTAssertFalse(heart(after, track: track))
+        XCTAssertEqual(after.userContent.localFavoriteChoices[track.id], false)
+        try await store.setCloudFavorite(songID: song.id, enabled: false)
+        after = await store.snapshot()
+        XCTAssertFalse(heart(after, track: track))
+        XCTAssertNil(after.userContent.localFavoriteChoices[track.id])
+    }
+    func testAutomaticMatchDoesNotOverrideExplicitLocalUnfavorite() async throws {
+        let (state, track, song) = fixture()
+        let store = try await LocalLibraryStore.open(persistence: Memory(state))
+        try await store.setLocalSongFavorites([track.id], enabled: false)
+        let bridge = LocalCloudFavoriteBridge(store: store, remote: Remote(songs: [song], liked: [song.id]))
+        _ = try await bridge.refresh(force: true)
+        let after = await store.snapshot()
+        XCTAssertEqual(after.userContent.cloudSongs[track.id]?.song.id, song.id)
+        XCTAssertFalse(heart(after, track: track))
     }
     func testPullAddsAndRemovesCloudHeartsWithoutUploadingLegacyFavorites() async throws {
         var (state, track, song) = fixture()

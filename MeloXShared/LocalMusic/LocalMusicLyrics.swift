@@ -12,22 +12,38 @@ extension LocalMusicLibrary {
         try JSONEncoder().encode(document).write(to: destination, options: .atomic)
     }
 
-    func localLyrics(for id: Int) async throws -> ResolvedLyrics? {
+    func localLyrics(for id: Int, album: String? = nil) async throws -> ResolvedLyrics? {
         if let data = try? Data(contentsOf: importedLyricsURL(id)) {
             let document = try JSONDecoder().decode(LocalLyricsDocument.self, from: data)
             return try await document.resolve()
         }
         let audio = try await source(for: id)
         defer { withExtendedLifetime(audio) {} }
+        #if os(macOS) && canImport(TagLibSwift)
+        let track = try await LocalLibraryRuntime.shared.track(id)
+        let album = album ?? track?.album
+        #endif
         if audio.folderAccess != nil {
-            for url in sidecars(for: audio.url) {
+            // Direct lookups cover both same-stem and "Artist - Title - Album" lyrics
+            // without enumerating a large directory on every track change.
+            let direct = LocalLyricsSidecar.directCandidates(for: audio.url, album: album)
+            for url in direct {
+                try Task.checkCancellation()
+                if let document = try? LocalLyricsDocument(contentsOf: url),
+                   let lyrics = try? await document.resolve() { return lyrics }
+            }
+            let files = (try? FileManager.default.contentsOfDirectory(at: audio.url.deletingLastPathComponent(),
+                includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? []
+            let attempted = Set(direct.map(\.path))
+            for url in LocalLyricsSidecar.matchingFiles(for: audio.url, album: album, in: files)
+                where !attempted.contains(url.path) {
                 try Task.checkCancellation()
                 if let document = try? LocalLyricsDocument(contentsOf: url),
                    let lyrics = try? await document.resolve() { return lyrics }
             }
         }
         #if os(macOS) && canImport(TagLibSwift)
-        if let track = try await LocalLibraryRuntime.shared.track(id), let embedded = track.metadata.embeddedLyrics,
+        if let embedded = track?.metadata.embeddedLyrics,
            let resolved = try? await LocalLyricsDocument(embedded: embedded).resolve() { return resolved }
         #endif
         if let embedded = try await AVURLAsset(url: audio.url).load(.lyrics) {
@@ -42,25 +58,5 @@ extension LocalMusicLibrary {
         if forWriting || FileManager.default.fileExists(atPath: current.path) { return current }
         #endif
         return folder(id).appending(path: "lyrics.json")
-    }
-
-    private func sidecars(for audio: URL) -> [URL] {
-        let directory = audio.deletingLastPathComponent()
-        let basename = audio.deletingPathExtension()
-        let formats: [LocalLyricsDocument.Format] = [.lrc, .ttml, .txt]
-        // On case-insensitive volumes, direct lookups avoid listing a large music folder for every song.
-        if (try? directory.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey]))?
-            .volumeSupportsCaseSensitiveNames == false {
-            return formats.map { basename.appendingPathExtension($0.rawValue) }
-        }
-        let files = (try? FileManager.default.contentsOfDirectory(
-            at: directory, includingPropertiesForKeys: nil, options: .skipsHiddenFiles
-        )) ?? []
-        let matches = files.filter {
-            $0.deletingPathExtension().lastPathComponent == basename.lastPathComponent
-        }
-        return formats.compactMap { format in
-            matches.first { $0.pathExtension.lowercased() == format.rawValue }
-        }
     }
 }

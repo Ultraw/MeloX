@@ -40,7 +40,7 @@ final class LyricsService {
         onUpdate: @MainActor (ResolvedLyrics) -> Void
     ) async throws -> ResolvedLyrics {
         if LocalMusicLibrary.identifiers.contains(song.id) {
-            let local = try? await LocalMusicLibrary.shared.localLyrics(for: song.id)
+            let local = try? await LocalMusicLibrary.shared.localLyrics(for: song.id, album: song.album)
             try Task.checkCancellation()
             if let local {
                 onUpdate(local)

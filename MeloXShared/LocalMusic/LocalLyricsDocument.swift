@@ -46,7 +46,12 @@ nonisolated struct LocalLyricsDocument: Codable {
         let content = text.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{feff}")))
         guard !content.isEmpty else { throw LyricSourceError.noLyrics }
         let isTTML = format == .ttml || (format == nil && content.hasPrefix("<"))
-        let lines = isTTML ? TTMLLyricParser.parse(content) : LyricParser.parse(yrc: "", lrc: LocalLibraryLRC.applyingOffset(to: content))
+        let parsed = isTTML ? TTMLLyricParser.parse(content) : LyricParser.parse(yrc: "", lrc: LocalLibraryLRC.applyingOffset(to: content))
+        // Local exports can repeat an identical timestamp/text pair (e.g. an
+        // untranslated bilingual line). The animation layer keys by LyricLine.id.
+        // Retain simultaneous lines with different text, but never duplicate IDs.
+        var seen = Set<String>()
+        let lines = parsed.filter { seen.insert($0.id).inserted }
         if !lines.isEmpty {
             return ResolvedLyrics(source: .local, quality: .localSynchronized, lines: lines, isPureMusic: false)
         }

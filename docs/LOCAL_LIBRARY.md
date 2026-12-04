@@ -40,7 +40,7 @@ MeloX Desktop 的「本地音乐」以独立 SwiftData 索引管理本地音频�
 - 移到废纸篓需要写授权，失败不会退化为永久删除；使用操作日志、失败回滚与恢复流程。不会连带删除同目录歌词或共享封面。
 - 扫描、收藏、评分和歌单操作不改写音频标签。当前简介为只读，标签写回及目录自动整理见[后续计划](LOCAL_LIBRARY_ROADMAP.md)。
 
-本地播放使用原 `PlayerStore`、EQ 和队列路径；本地歌词支持同名 LRC、内嵌歌词及导入覆盖，包含 LRC offset 处理。在线服务与本地索引分开。
+本地播放使用原 `PlayerStore`、EQ 和队列路径；本地歌词优先使用同名 LRC／TTML／文本，也识别「音频文件名 - 专辑名」的歌词文件（专辑名须与歌曲标签一致）；支持 Unicode／大小写差异、内嵌歌词及导入覆盖，包含 LRC offset 处理。同时间戳且同文字的重复行在本地入口去重，保留同一时间的双语行，避免动画身份冲突。在线服务与本地索引分开。
 
 ## 代码入口
 
@@ -71,7 +71,7 @@ MELOX_REAL_MUSIC_OUTPUT="$PWD/build/real-music-check" \
 swift test -j 4 --scratch-path build/SwiftPM --filter RealMusicTests
 ```
 
-2026-12-04 验证结果：macOS Debug／Release、iOS Simulator Debug 编译通过；最新 SwiftPM 共 40 项测试，3 项需要额外隔离夹具的测试条件跳过，零失败。真实音乐目录持久化并重开 1,974 首，重复扫描 0 条更新，源文件 stat 与各格式样本摘要保持一致。样本中 3 首 APE 暂不可播放、1 个损坏音频报告扫描问题。桌面端已验证本地 FLAC 播放、LRC 回退、空队列入队及浏览不替换队列；完整 AutoMix 听感回归仍需后续验收。
+2026-12-04 验证结果：macOS Debug／Release、iOS Simulator Debug 编译通过；基线 SwiftPM 共 40 项测试，3 项需要额外隔离夹具的测试条件跳过，零失败。真实音乐目录持久化并重开 1,974 首，重复扫描 0 条更新，源文件 stat 与各格式样本摘要保持一致。样本中 3 首 APE 暂不可播放、1 个损坏音频报告扫描问题。桌面端已验证本地 FLAC 播放、LRC 回退、空队列入队及浏览不替换队列；完整 AutoMix 听感回归仍需后续验收。
 
 本页截图来自本地 Release 和真实曲库。独立 `build_preview.sh` 是保留的早期旧后端验收工具，不是桌面主入口。
 

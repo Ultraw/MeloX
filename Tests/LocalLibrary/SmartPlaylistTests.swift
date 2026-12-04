@@ -3,6 +3,32 @@ import SwiftData
 @testable import MeloXLocalLibrary
 
 final class SmartPlaylistTests: XCTestCase {
+    func testManagerCreateEditDeletePreservesOtherPlaylistsAndTracks() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "MeloX-Smart-Manager-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try await LocalLibraryDatabase.open(at: root)
+        let original = track()
+        try await store.register(.init(id: original.folderID, fileURL: URL(fileURLWithPath: "/tmp"), kind: .managed))
+        try await store.apply([original], folderID: original.folderID)
+        let preserved = LocalSmartPlaylist(name: "保留歌单")
+        var edited = LocalSmartPlaylist(name: "管理验收")
+        try await store.savePlaylist(preserved); try await store.savePlaylist(edited)
+        let id = edited.id
+        edited.name = "管理验收已修改"
+        edited.rules = [.init(field: .rating, operation: .atLeast, number: 4)]
+        edited.match = .any
+        try await store.savePlaylist(edited)
+        let reopened = try await LocalLibraryDatabase.open(at: root)
+        var state = await reopened.snapshot()
+        XCTAssertEqual(state.smartPlaylists.count, 2)
+        XCTAssertEqual(state.smartPlaylists.first { $0.id == id }, edited)
+        XCTAssertTrue(edited.matches(original, now: Date()))
+        try await reopened.removePlaylist(id)
+        let final = try await LocalLibraryDatabase.open(at: root)
+        state = await final.snapshot()
+        XCTAssertEqual(state.smartPlaylists, [preserved])
+        XCTAssertEqual(state.tracks, [original])
+    }
     private func track() -> LocalTrack {
         LocalTrack(id: UUID(), playbackID: LocalLibraryStore.playbackIDs.lowerBound + 1,
             folderID: UUID(), relativePath: "song.flac", fileURL: URL(fileURLWithPath: "/tmp/song.flac"),

@@ -8,6 +8,22 @@ struct SmartPlaylistEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             Text("智能播放列表").font(.title2.bold())
+            SmartPlaylistRuleForm(draft: $draft)
+            HStack {
+                Spacer()
+                Button("取消", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("保存") { draft.modifiedAt = Date(); onSave(draft); dismiss() }
+                    .disabled(!draft.isValid).keyboardShortcut(.defaultAction)
+            }
+        }.padding(24).frame(width: 650)
+    }
+}
+
+struct SmartPlaylistRuleForm: View {
+    @Binding var draft: LocalSmartPlaylist
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
             TextField("名称", text: $draft.name)
             Picker("规则", selection: $draft.match) {
                 Text("满足所有条件").tag(LocalSmartPlaylist.Match.all)
@@ -45,12 +61,6 @@ struct SmartPlaylistEditor: View {
             Button("添加条件", systemImage: "plus") { draft.rules.append(SmartPlaylistRule()) }
             Text("结果随曲库变化更新。最近天数按连续 24 小时计算；从未播放须使用单独条件。")
                 .font(.caption).foregroundStyle(.secondary)
-            HStack {
-                Spacer()
-                Button("取消", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("保存") { draft.modifiedAt = Date(); onSave(draft); dismiss() }
-                    .disabled(!draft.isValid).keyboardShortcut(.defaultAction)
-            }
-        }.padding(24).frame(width: 650)
+        }
     }
 }

@@ -57,6 +57,13 @@ class ReleaseNotesTests(unittest.TestCase):
         self.assertFalse(tag_matches_platform("v0.5.0", "macos"))
         self.assertEqual(release_version("9100500"), "0.5.0")
 
+    def test_marketing_version_can_advance_independently_of_build_counter(self):
+        self.assertEqual(release_version("9100501", "0.4.2"), "0.4.2")
+        with self.assertRaises(ValueError):
+            release_version("9100501", "0.4")
+        with self.assertRaises(ValueError):
+            release_version("invalid", "0.4.2")
+
     def test_repository_notes_have_matching_translations(self):
         sections = parse_release_notes(Path(__file__).resolve().parents[2] / "RELEASE_NOTES.md")
         self.assertEqual(len(sections["macos"]["zh-Hans"]), len(sections["macos"]["en"]))

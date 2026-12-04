@@ -25,6 +25,9 @@ final class LibraryStore {
     private(set) var phase: LoadingPhase = .loaded
     private(set) var errorMessage: String?
     private(set) var operationErrorMessage: String?
+    private(set) var songFavoritesRevision = 0
+    private var hasLoadedSongFavorites = false
+    private var songFavoriteWrites: [Int: UUID] = [:]
 
     @ObservationIgnored
     private let api: NeteaseAPI
@@ -89,6 +92,62 @@ final class LibraryStore {
 
     func contains(song: Song) -> Bool {
         favoriteSongIDSet.contains(song.id)
+    }
+
+    var cloudFavoriteAccountID: Int? {
+        let cookie = settings.cookie.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !cookie.isEmpty && loadedCookie == cookie ? profile?.id : nil
+    }
+
+    /// Full metadata for matching local files; this does not start playback.
+    func cloudSongFavorites(refresh shouldRefresh: Bool) async throws -> (Int, Set<Int>, [Song]) {
+        guard isLoggedIn else { throw LocalCloudFavoriteError.loginRequired }
+        if cloudFavoriteAccountID == nil { await refresh() }
+        let cookie = settings.cookie.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let userID = cloudFavoriteAccountID else { throw LocalCloudFavoriteError.loginRequired }
+        if shouldRefresh || !hasLoadedSongFavorites {
+            let revision = songFavoritesRevision
+            let ids = try await api.likedSongIDs(userID: userID, likedPlaylistID: likedPlaylistID)
+            guard songFavoritesRevision == revision else { throw LocalLibraryError.conflict }
+            guard settings.cookie.trimmingCharacters(in: .whitespacesAndNewlines) == cookie else {
+                throw LocalCloudFavoriteError.accountChanged
+            }
+            if ids != favoriteSongIDs {
+                let page = try await api.songDetailsPage(ids: ids, offset: 0, limit: favoriteSongPageSize)
+                guard songFavoritesRevision == revision else { throw LocalLibraryError.conflict }
+                guard settings.cookie.trimmingCharacters(in: .whitespacesAndNewlines) == cookie else {
+                    throw LocalCloudFavoriteError.accountChanged
+                }
+                favoriteSongIDs = ids; favoriteSongIDSet = Set(ids)
+                favoriteSongTotalCount = ids.count; favoriteSongs = page.songs
+                favoriteSongsNextOffset = page.nextOffset
+                songFavoritesRevision += 1
+            }
+            hasLoadedSongFavorites = true
+        }
+        let snapshotIDs = favoriteSongIDSet
+        let songs = try await favoriteSongsForPlayback()
+        guard cloudFavoriteAccountID == userID,
+              settings.cookie.trimmingCharacters(in: .whitespacesAndNewlines) == cookie else {
+            throw LocalCloudFavoriteError.accountChanged
+        }
+        guard favoriteSongIDSet == snapshotIDs else { throw LocalLibraryError.conflict }
+        return (userID, snapshotIDs, songs)
+    }
+
+    func setCloudSongFavorite(_ song: Song, enabled: Bool) async throws {
+        guard isLoggedIn, song.id > 0 else { throw LocalCloudFavoriteError.loginRequired }
+        guard songFavoriteWrites[song.id] == nil else { throw LocalLibraryError.conflict }
+        let token = UUID()
+        songFavoriteWrites[song.id] = token
+        defer { if songFavoriteWrites[song.id] == token { songFavoriteWrites[song.id] = nil } }
+        let cookie = settings.cookie.trimmingCharacters(in: .whitespacesAndNewlines)
+        try await api.setSongLiked(id: song.id, isLiked: enabled)
+        guard settings.cookie.trimmingCharacters(in: .whitespacesAndNewlines) == cookie else {
+            throw LocalCloudFavoriteError.accountChanged
+        }
+        setLocalSong(song, isLiked: enabled)
+        songFavoritesRevision += 1
     }
 
     func contains(playlist: Playlist) -> Bool {
@@ -243,6 +302,8 @@ final class LibraryStore {
                 favoriteSongs = firstPage.songs
                 favoriteSongsNextOffset = firstPage.nextOffset
                 favoriteSongsLoadMoreError = nil
+                songFavoritesRevision += 1
+                hasLoadedSongFavorites = true
             } catch is CancellationError {
                 return
             } catch {
@@ -479,16 +540,18 @@ final class LibraryStore {
             operationErrorMessage = APIError.notLoggedIn.localizedDescription
             return
         }
+        guard song.id > 0 else {
+            operationErrorMessage = "请在本地曲库中关联网易云对应版本后同步收藏。"
+            return
+        }
 
         let wasLiked = contains(song: song)
-        setLocalSong(song, isLiked: !wasLiked)
 
         Task { @MainActor [weak self] in
             guard let self else { return }
             do {
-                try await self.api.setSongLiked(id: song.id, isLiked: !wasLiked)
+                try await self.setCloudSongFavorite(song, enabled: !wasLiked)
             } catch {
-                self.setLocalSong(song, isLiked: wasLiked)
                 self.operationErrorMessage = error.localizedDescription
             }
         }
@@ -690,6 +753,9 @@ final class LibraryStore {
         likedPlaylistID = nil
         favoriteSongIDs = []
         favoriteSongIDSet = []
+        songFavoriteWrites = [:]
+        songFavoritesRevision += 1
+        hasLoadedSongFavorites = false
         favoriteSongTotalCount = 0
         favoriteSongsNextOffset = 0
         isLoadingMoreFavoriteSongs = false

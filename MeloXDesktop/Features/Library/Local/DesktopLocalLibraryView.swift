@@ -6,6 +6,7 @@ struct DesktopLocalLibraryView: View {
     private enum Layout: String { case wall, list }
     private typealias Column = DesktopLibraryColumn
     @Environment(DesktopAppModel.self) private var appModel
+    @Environment(\.scenePhase) private var scenePhase
     @LocalMusicViewState private var model = DesktopLibraryModel()
     @AppStorage("localLibrary.v2.mode") private var mode = Mode.artists.rawValue
     @AppStorage("localLibrary.v2.artists.layout") private var artistLayout = Layout.wall.rawValue
@@ -22,6 +23,7 @@ struct DesktopLocalLibraryView: View {
     @LocalMusicViewState private var selectedRows = Set<UUID>()
     @AppStorage("localLibrary.v3.source") private var librarySource = "all"
     @LocalMusicViewState private var editingPlaylist: LocalSmartPlaylist?
+    @State private var showingSmartPlaylistManager = false
     @LocalMusicViewState private var playlistDraft: DesktopPlaylistDraft?
     @LocalMusicViewState private var infoSelection: DesktopLibrarySelection?
     @LocalMusicViewState private var removalSelection: DesktopLibrarySelection?
@@ -168,6 +170,12 @@ struct DesktopLocalLibraryView: View {
                     }
                 }
                 Spacer()
+                if let sync = model.cloudFavorites {
+                    Button {
+                        Task { await sync.sync(force: true) }
+                    } label: { Text(sync.working ? "正在同步网易云收藏…" : sync.status).lineLimit(1) }
+                    .buttonStyle(.plain).help(sync.statusDetail).disabled(sync.working)
+                }
                 if let issue = model.statisticsIssue { Button("统计待保存", systemImage: "exclamationmark.circle") { model.error = issue }.buttonStyle(.plain) }
                 if let notice = model.notice { Text(notice).lineLimit(1).foregroundStyle(.tint) }
                 Text(collection == .songs ? "双击歌曲播放" : "点击打开，右键播放").foregroundStyle(.tertiary)
@@ -213,10 +221,19 @@ struct DesktopLocalLibraryView: View {
             albumID = initialAlbumID; artistID = initialArtistID
             if initialAlbumID != nil { sorting = .track; ascending = true }
             await model.load()
+            model.configureCloudFavorites(api: appModel.api, library: appModel.library, settings: appModel.settings)
+            await model.cloudFavorites?.sync(force: true)
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(1)) } catch { break }
                 await model.reload()
+                if scenePhase == .active { await model.cloudFavorites?.sync() }
             }
+        }
+        .task(id: appModel.library.songFavoritesRevision) {
+            await model.cloudFavorites?.sync(remoteChanged: true)
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { await model.cloudFavorites?.sync(force: true) } }
         }
         .task(id: projectionKey) {
             let key = projectionKey
@@ -250,10 +267,19 @@ struct DesktopLocalLibraryView: View {
         .sheet(item: $editingPlaylist) { playlist in
             SmartPlaylistEditor(draft: playlist) { updated in Task { if await model.save(updated) { librarySource = "smart:\(updated.id)" } } }
         }
+        .sheet(isPresented: $showingSmartPlaylistManager) { DesktopSmartPlaylistManager(model: model) }
+        .onChange(of: model.snapshot.smartPlaylists.map(\.id)) { _, ids in
+            if librarySource.hasPrefix("smart:"), let playlistID, !ids.contains(playlistID) { librarySource = "all" }
+        }
         .sheet(item: $playlistDraft) { draft in
             DesktopLocalPlaylistEditor(playlist: draft.playlist) { await model.saveManual($0) }
         }
         .sheet(item: $infoSelection) { DesktopLibraryInfoSheet(selection: $0) }
+        .sheet(isPresented: Binding(get: { model.cloudFavorites?.matches.isEmpty == false }, set: { if !$0 { model.cloudFavorites?.cancelMatching() } })) {
+            if let controller = model.cloudFavorites, let match = controller.matches.first {
+                DesktopCloudSongMatchSheet(controller: controller, match: match).id(match.id)
+            }
+        }
         .sheet(item: $removalSelection) { selection in
             DesktopLibraryRemovalSheet(selection: selection, protectedPlaybackID: appModel.player.currentSong?.id) { trash in
                 if trash, selection.tracks.contains(where: { Int($0.playbackID) == appModel.player.currentSong?.id }) {
@@ -304,7 +330,7 @@ struct DesktopLocalLibraryView: View {
     private var libraryImportActions: some View {
         Group {
             Button("刷新曲库", systemImage: "arrow.clockwise") { model.scan() }
-                .help("增量扫描音乐文件夹").disabled(model.busy)
+                .help(appModel.library.isLoggedIn ? "扫描本地音乐并重新匹配网易云收藏" : "增量扫描音乐文件夹").disabled(model.busy)
             Button("添加文件夹", systemImage: "folder.badge.plus") { importingFolder = true }
                 .help("添加音乐文件夹").disabled(model.busy)
         }.labelStyle(.iconOnly).foregroundStyle(.primary).tint(.primary)
@@ -359,6 +385,7 @@ struct DesktopLocalLibraryView: View {
         Menu {
             Button("新建本地歌单…") { playlistDraft = .init(playlist: LocalPlaylist(name: "新建歌单")) }
             Button("新建智能播放列表…") { editingPlaylist = LocalSmartPlaylist() }
+            Button("智能歌单管理…", systemImage: "slider.horizontal.3") { showingSmartPlaylistManager = true }
             if let manualPlaylist {
                 Divider()
                 Button("重命名本地歌单…") { playlistDraft = .init(playlist: manualPlaylist) }
@@ -369,13 +396,13 @@ struct DesktopLocalLibraryView: View {
             if let currentPlaylist {
                 Button("编辑智能播放列表…") { editingPlaylist = currentPlaylist }
                 Button("删除智能播放列表", role: .destructive) {
-                    Task { await model.deletePlaylist(currentPlaylist.id); librarySource = "all" }
+                    Task { if await model.deletePlaylist(currentPlaylist.id) { librarySource = "all" } }
                 }
             }
             Divider()
             Button("已移除曲目…") { showingRemoved = true }
-        } label: { Label("新建智能播放列表", systemImage: "sparkles") }
-            .help("新建智能播放列表")
+        } label: { Label("歌单管理", systemImage: "sparkles") }
+            .help("新建歌单与管理智能歌单")
     }
     private var columnsMenu: some View {
         Menu {
@@ -498,7 +525,11 @@ struct DesktopLocalLibraryView: View {
                 }
             Text(track.title).font(.headline).lineLimit(1)
                 .foregroundStyle(nowPlayingID == Int(track.playbackID) ? Color.accentColor : .primary)
-            Text(track.artist ?? "未知艺术家").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            HStack(spacing: 4) {
+                Text(track.artist ?? "未知艺术家").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Spacer(minLength: 0)
+                songFeedback(track)
+            }
             HStack {
                 Text(track.album ?? "未知专辑").lineLimit(1)
                 Spacer(minLength: 4)
@@ -509,6 +540,17 @@ struct DesktopLocalLibraryView: View {
             .onTapGesture(count: 2) { play(rows, start: track.id) }
             .contextMenu { trackActions([track.id]) }
             .accessibilityElement(children: .contain)
+    }
+    private func songFeedback(_ track: LocalTrack) -> some View {
+        DesktopSongFeedback(
+            title: track.title, rating: track.rating,
+            isFavorite: model.snapshot.userContent.favorites.contains(.init(kind: .song, key: track.id.uuidString)),
+            favoriteHint: model.cloudFavorites?.hint(for: track, state: model.snapshot) ?? "网易云收藏待同步",
+            favoriteBusy: model.cloudFavorites?.working == true,
+            isReadOnly: model.busy || model.snapshot.readOnlyReason != nil,
+            rate: { await model.rate($0, ids: [track.id]) },
+            toggleFavorite: { await model.favorite(.init(scope: .songs, title: track.title, tracks: [track])) }
+        )
     }
     private var trackList: some View {
         DesktopLibraryIndexedContent(items: indexItems) {
@@ -658,5 +700,68 @@ struct DesktopLocalLibraryView: View {
             }
             return path
         }
+    }
+}
+
+/// Song-only feedback shares the persisted values used by context menus and smart playlists.
+private struct DesktopSongFeedback: View {
+    let title: String
+    let rating: Int
+    let isFavorite: Bool
+    let favoriteHint: String
+    let favoriteBusy: Bool
+    let isReadOnly: Bool
+    let rate: (Int) async -> Void
+    let toggleFavorite: () async -> Void
+    @State private var hoveredRating: Int?
+    @State private var saving = false
+
+    private var displayedRating: Int { hoveredRating ?? rating }
+
+    var body: some View {
+        HStack(spacing: 3) {
+            HStack(spacing: 0) {
+                ForEach(1...5, id: \.self) { value in
+                    Button {
+                        let updatedRating = rating == value ? 0 : value
+                        saving = true
+                        hoveredRating = nil
+                        Task { await rate(updatedRating); saving = false }
+                    } label: {
+                        Circle()
+                            .fill(value <= displayedRating ? Color.primary : Color.secondary.opacity(0.45))
+                            .frame(width: value <= displayedRating ? 5 : 3, height: value <= displayedRating ? 5 : 3)
+                            .frame(width: 10, height: 18)
+                            .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .onHover { inside in hoveredRating = inside ? value : nil }
+                    .help(rating == value ? "清除评分" : "评为 \(value) 星")
+                    .accessibilityLabel("\(title)：评为 \(value) 星")
+                    .accessibilityValue(rating == 0 ? "未评分" : "当前 \(rating) 星")
+                    .accessibilityAddTraits(rating == value ? .isSelected : [])
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("歌曲评分")
+            Button {
+                saving = true
+                hoveredRating = nil
+                Task { await toggleFavorite(); saving = false }
+            } label: {
+                Image(systemName: isFavorite ? "heart.fill" : "heart")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(isFavorite ? Color.red : Color.secondary)
+                    .frame(width: 16, height: 18)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .help((isFavorite ? "取消收藏" : "收藏歌曲") + " · " + favoriteHint)
+            .disabled(favoriteBusy)
+            .accessibilityLabel("\(isFavorite ? "取消收藏" : "收藏歌曲")：\(title)")
+            .accessibilityValue(isFavorite ? "已收藏" : "未收藏")
+        }
+        .fixedSize()
+        .disabled(isReadOnly || saving)
     }
 }

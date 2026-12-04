@@ -15,9 +15,11 @@ final class DesktopLibraryModel {
     private(set) var now = Date()
     var error: String?
     var notice: String?
+    private(set) var cloudFavorites: DesktopCloudFavoriteController?
     private var store: LocalLibraryStore?
     private var scanner: LocalLibraryScanner?
     private var scanTask: Task<Void, Never>?
+    private var isCloudLoggedIn: () -> Bool = { false }
     var isScanning: Bool { scanTask != nil }
 
     func load() async {
@@ -57,6 +59,13 @@ final class DesktopLibraryModel {
                     await MainActor.run { self.activity = "已检查 \(progress.completed) / \(progress.total) 首" }
                     await self.reload()
                 }
+                try Task.checkCancellation()
+                await reload()
+                if isCloudLoggedIn(), let cloudFavorites {
+                    activity = "正在匹配网易云收藏…"
+                    let synced = await cloudFavorites.sync(force: true)
+                    notice = synced ? "本地音乐与网易云收藏已刷新" : "本地音乐已刷新；网易云收藏匹配待重试"
+                }
             } catch is CancellationError { }
             catch { self.error = error.localizedDescription }
             await reload()
@@ -68,10 +77,10 @@ final class DesktopLibraryModel {
         do { try await store.savePlaylist(playlist); await reload(); return true }
         catch { self.error = error.localizedDescription; return false }
     }
-    func deletePlaylist(_ id: UUID) async {
-        guard let store else { error = "曲库尚未就绪，请重试打开曲库。"; return }
-        do { try await store.removePlaylist(id); await reload() }
-        catch { self.error = error.localizedDescription }
+    @discardableResult func deletePlaylist(_ id: UUID) async -> Bool {
+        guard let store else { error = "曲库尚未就绪，请重试打开曲库。"; return false }
+        do { try await store.removePlaylist(id); await reload(); return true }
+        catch { self.error = error.localizedDescription; return false }
     }
     func rate(_ rating: Int, ids: Set<UUID>) async {
         guard let store else { error = "曲库尚未就绪，请重试打开曲库。"; return }
@@ -82,10 +91,21 @@ final class DesktopLibraryModel {
         guard let store else { error = "曲库尚未就绪，请重试打开曲库。"; return }
         do {
             let enabled = !selection.favoriteKeys.isSubset(of: snapshot.userContent.favorites)
-            try await store.setFavorite(selection.favoriteKeys, enabled: enabled)
+            if selection.scope == .songs {
+                guard let cloudFavorites else { throw LocalCloudFavoriteError.loginRequired }
+                try await cloudFavorites.toggle(selection.tracks, enabled: enabled)
+            } else { try await store.setFavorite(selection.favoriteKeys, enabled: enabled) }
             await reload()
-            notice = enabled ? "已收藏\(selection.objectName)" : "已取消收藏\(selection.objectName)"
+            if selection.scope == .songs, cloudFavorites?.matches.isEmpty == false { notice = "请选择网易云对应版本" }
+            else { notice = enabled ? "已收藏\(selection.objectName)" : "已取消收藏\(selection.objectName)" }
         } catch { self.error = error.localizedDescription }
+    }
+    func configureCloudFavorites(api: NeteaseAPI, library: LibraryStore, settings: AppSettings) {
+        isCloudLoggedIn = { [weak library] in library?.isLoggedIn == true }
+        guard cloudFavorites == nil, let store else { return }
+        cloudFavorites = .init(store: store, remote: DesktopCloudFavoriteRemote(api: api, library: library, settings: settings)) { [weak self] in
+            await self?.reload()
+        }
     }
     func saveManual(_ playlist: LocalPlaylist) async -> Bool {
         guard let store else { error = "曲库尚未就绪，请重试打开曲库。"; return false }

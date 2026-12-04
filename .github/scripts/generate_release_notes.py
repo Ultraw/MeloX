@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -135,7 +136,7 @@ def version_label(reference: str | None) -> str | None:
     return reference_name
 
 
-def release_version(build_number: str) -> str:
+def release_version(build_number: str, marketing_version: str | None = None) -> str:
     if not build_number.isascii() or not build_number.isdecimal():
         raise ValueError("Build number must contain digits only / 构建号必须是纯数字")
 
@@ -146,6 +147,11 @@ def release_version(build_number: str) -> str:
             "Build number must start with the fixed 91 prefix / "
             "构建号必须以固定前缀 91 开头"
         )
+
+    if marketing_version is not None:
+        if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", marketing_version):
+            raise ValueError("Marketing version must have three numeric components / 版本号必须包含三段数字")
+        return marketing_version
 
     major, remainder = divmod(version_digits, 10_000)
     minor, patch = divmod(remainder, PATCH_COMPONENT_SCALE)
@@ -158,6 +164,7 @@ def parse_arguments() -> argparse.Namespace:
     parser.add_argument("--previous-ref")
     parser.add_argument("--platform", required=True, choices=PLATFORM_HEADINGS)
     parser.add_argument("--build-number", required=True)
+    parser.add_argument("--version", help="App marketing version; independent of the increasing build number")
     parser.add_argument("--notes", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--markdown-output", required=True, type=Path)
@@ -170,7 +177,7 @@ def main() -> int:
 
     try:
         validate_tag_platform(arguments.current_ref, arguments.platform)
-        version = release_version(arguments.build_number)
+        version = release_version(arguments.build_number, arguments.version)
         current_commit = resolve_commit(arguments.current_ref)
         current_tag = exact_version_tag(
             current_commit,

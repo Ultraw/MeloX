@@ -35,6 +35,18 @@ nonisolated struct LocalLibraryUserContent: Codable, Equatable, Sendable {
     // Write intent before touching a file. Interrupted operations stay visible
     // for recovery rather than silently falling back to permanent deletion.
     var pendingTrash: Set<UUID> = []
+    var cloudSongs: [UUID: LocalCloudSongLink] = [:]
+
+    init() {}
+    private enum CodingKeys: String, CodingKey { case favorites, playlists, removals, pendingTrash, cloudSongs }
+    init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        favorites = try values.decodeIfPresent(Set<LocalLibraryFavorite>.self, forKey: .favorites) ?? []
+        playlists = try values.decodeIfPresent([LocalPlaylist].self, forKey: .playlists) ?? []
+        removals = try values.decodeIfPresent([LocalLibraryRemoval].self, forKey: .removals) ?? []
+        pendingTrash = try values.decodeIfPresent(Set<UUID>.self, forKey: .pendingTrash) ?? []
+        cloudSongs = try values.decodeIfPresent([UUID: LocalCloudSongLink].self, forKey: .cloudSongs) ?? [:]
+    }
 
     func excludes(path: String, fingerprint: LocalFileFingerprint) -> Bool {
         LocalLibraryExclusions(removals).contains(path: path, fingerprint: fingerprint)

@@ -157,6 +157,38 @@ actor LocalLibraryStore {
             else { next.userContent.favorites.subtract(favorites) }
         }
     }
+    func linkCloudSong(_ song: LocalCloudSong, track: LocalTrack) async throws {
+        try await mutate { next in
+            let link = LocalCloudSongLink(song: song, track: track)
+            guard song.id > 0, let current = next.tracks.first(where: { $0.id == track.id }),
+                  link.matches(current) else { throw LocalLibraryError.conflict }
+            next.userContent.cloudSongs[track.id] = link
+        }
+    }
+    func applyCloudFavorites(links: [UUID: LocalCloudSongLink], likedIDs: Set<Int>) async throws {
+        try await mutate { next in
+            for track in next.tracks {
+                if let link = links[track.id], link.song.id > 0, link.matches(track),
+                   next.userContent.cloudSongs[track.id].map({ !$0.matches(track) }) ?? true {
+                    next.userContent.cloudSongs[track.id] = link
+                }
+                guard let link = next.userContent.cloudSongs[track.id], link.matches(track) else { continue }
+                let key = LocalLibraryFavorite(kind: .song, key: track.id.uuidString)
+                if likedIDs.contains(link.song.id) { next.userContent.favorites.insert(key) }
+                else { next.userContent.favorites.remove(key) }
+            }
+        }
+    }
+    func setCloudFavorite(songID: Int, enabled: Bool) async throws {
+        try await mutate { next in
+            for track in next.tracks {
+                guard let link = next.userContent.cloudSongs[track.id], link.matches(track), link.song.id == songID else { continue }
+                let key = LocalLibraryFavorite(kind: .song, key: track.id.uuidString)
+                if enabled { next.userContent.favorites.insert(key) }
+                else { next.userContent.favorites.remove(key) }
+            }
+        }
+    }
     func saveManualPlaylist(_ playlist: LocalPlaylist) async throws {
         try await mutate { next in
             guard playlist.isValid else { throw LocalLibraryError.invalidState }

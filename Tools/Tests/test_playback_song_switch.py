@@ -24,7 +24,7 @@ def method(source, signature):
 
 
 STUBS = r"""
-struct Song { let id = 2; let durationMS = 300_000; let musicSource: String? = nil }
+struct Song { let id = 2; let durationMS = 300_000; let musicSource: String? = nil; let isPodcastProgram = false }
 struct MusicSourceLibrary {
     static let shared = Self()
     func resolve(_ ref: String) async throws -> PlaybackSource { fatalError("Unexpected plugin source") }
@@ -68,10 +68,6 @@ struct Downloads {
     }
 }
 @MainActor final class Store {
-    struct Statistics {
-        func begin(_ id: Int64, duration: Double, position: Double, at date: Date) {}
-    }
-    let localStatistics = Statistics()
     struct Shuffle {
         var pending = true
         mutating func cancel() { pending = false }
@@ -110,6 +106,9 @@ struct Downloads {
     func cancelAutoMixPreparation() {}
     func resolveCurrentSongAudioAvailability(for song: Song, generation: Int) {}
     func resetBeatAnalysis() {}
+    func reportPlaybackFailure(song: Song, error: Error) {
+        fatalError("Unexpected failure loading song \(song.id): \(error)")
+    }
     func updateNowPlayingState() {}
     func persistSnapshot() {}
     struct Session {

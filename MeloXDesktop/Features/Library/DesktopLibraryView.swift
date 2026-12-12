@@ -91,6 +91,7 @@ struct DesktopLibraryView: View {
             isEnabled: section == .songs && !model.ui.isNowPlayingPresented))
         .task(id: shouldLoadFavoriteSearch) {
             guard shouldLoadFavoriteSearch else { return }
+            await model.library.refresh(including: [])
             await model.library.loadRemainingFavoriteSongs()
         }
         .desktopLoadingStatus(
@@ -132,8 +133,15 @@ struct DesktopLibraryView: View {
             Text(deletionError ?? "")
         }
 
-        .task {
-            await model.library.refresh()
+        .task(id: section) {
+            let collections: Set<LibraryStore.AccountCollection> = switch section {
+            case .albums: [.albums]
+            case .artists: [.artists]
+            case .podcasts: [.podcasts]
+            case .recent: [.history]
+            default: []
+            }
+            await model.library.refresh(including: collections)
             if section == .cloud {
                 await model.cloud.refresh()
             }

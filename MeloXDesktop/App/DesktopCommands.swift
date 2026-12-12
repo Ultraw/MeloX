@@ -86,14 +86,14 @@ private struct DesktopNavigationCommands: Commands {
 
     var body: some Commands {
         CommandMenu("ui.desktop.commands.navigation") {
-            Button("ui.navigation.search") { model.ui.selection = .search }
+            Button("ui.navigation.search") { open(.search) }
                 .keyboardShortcut("f", modifiers: .command)
-            Button("ui.navigation.home") { model.ui.selection = .home }
+            Button("ui.navigation.home") { open(.home) }
                 .keyboardShortcut("1", modifiers: .command)
-            Button("ui.navigation.explore") { model.ui.selection = .discovery }
+            Button("ui.navigation.explore") { open(.discovery) }
                 .keyboardShortcut("2", modifiers: .command)
             if model.isSectionEnabled(.radio) {
-                Button("ui.navigation.podcasts") { model.ui.selection = .radio }
+                Button("ui.navigation.podcasts") { open(.radio) }
                     .keyboardShortcut("3", modifiers: .command)
             }
 
@@ -103,5 +103,9 @@ private struct DesktopNavigationCommands: Commands {
                 .keyboardShortcut("r", modifiers: [.command, .shift])
                 .disabled(model.ui.sheet != nil)
         }
+    }
+
+    private func open(_ section: DesktopSection) {
+        model.ui.selection = section
     }
 }

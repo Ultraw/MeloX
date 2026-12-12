@@ -7,6 +7,7 @@ struct DesktopRootView: View {
     @State private var isNowPlayingLayerMounted = false
     @State private var isNowPlayingRenderingActive = false
     @State private var isWindowFullScreen = false
+    @Environment(\.desktopWindowContentVisible) private var isWindowContentVisible
 
     var body: some View {
         @Bindable var ui = model.ui
@@ -15,8 +16,8 @@ struct DesktopRootView: View {
             DesktopSidebar()
 
             GeometryReader { proxy in
-                if ui.isNowPlayingPresented
-                    || isNowPlayingLayerMounted {
+                if isWindowContentVisible && (ui.isNowPlayingPresented
+                    || isNowPlayingLayerMounted) {
                     nowPlayingLayer(
                         isPresented: ui.isNowPlayingPresented,
                         isRenderingActive: isNowPlayingRenderingActive
@@ -44,6 +45,10 @@ struct DesktopRootView: View {
                 value: ui.isNowPlayingPresented
             )
         }
+        .onChange(of: isWindowContentVisible) { _, visible in
+            if !visible { model.home.releaseTransientData() }
+        }
+        .environment(\.desktopWindowContentVisible, isWindowContentVisible)
         .toolbar(removing: .sidebarToggle)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
@@ -89,25 +94,12 @@ struct DesktopRootView: View {
             Color(nsColor: .windowBackgroundColor)
         }
         .tint(.red)
-        .desktopLaunchExperience()
         .onAppear {
             DesktopFloatingLyricsPanelController.shared.restoreIfNeeded(model: model) {
                 NSApp.activate(ignoringOtherApps: true)
                 openWindow(id: "main")
             }
         }
-        .onOpenURL { url in
-            guard let link = MusicDeepLink(url) else { return }
-            ui.isNowPlayingPresented = false
-            if model.settings.hasCompletedOnboarding { ui.sheet = nil }
-            switch link.resource {
-            case .song: ui.navigate(to: .song(link.id))
-            case .playlist: ui.navigate(to: .playlist(link.id))
-            case .album: ui.navigate(to: .album(link.id))
-            case .artist: ui.navigate(to: .artist(link.id))
-            }
-        }
-        .task { await model.bootstrap() }
         .task(id: ui.isNowPlayingPresented) {
             await updateNowPlayingLifecycle(
                 isPresented: ui.isNowPlayingPresented
@@ -254,13 +246,22 @@ struct DesktopRootView: View {
 
 struct DesktopTabPage: View {
     @Environment(DesktopAppModel.self) private var model
+    @Environment(\.desktopWindowContentVisible) private var windowContentVisible
     let section: DesktopSection
 
     var body: some View {
         @Bindable var ui = model.ui
 
         NavigationStack(path: $ui.path) {
-            DesktopSectionContentView(section: section)
+            Group {
+                // The local page keeps lightweight filter/selection state and
+                // suspends its own large content. Other pages use model-owned state.
+                if windowContentVisible || section == .localMusic {
+                    DesktopSectionContentView(section: section)
+                } else {
+                    Color.clear
+                }
+            }
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     DesktopTabBottomPlayerInset()
                 }

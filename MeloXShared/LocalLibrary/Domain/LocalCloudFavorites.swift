@@ -33,13 +33,12 @@ nonisolated enum LocalCloudSongMatcher {
     }
     static func uniqueMatch(_ track: LocalTrack, candidates: [LocalCloudSong]) -> LocalCloudSong? {
         let title = normalized(track.title), artist = normalized(track.artist ?? "")
-        guard !title.isEmpty, !artist.isEmpty, track.duration > 0 else { return nil }
-        let album = normalized(track.album ?? "")
+        guard !title.isEmpty, !artist.isEmpty else { return nil }
+        // Song identity follows artist + title; album tags and durations can
+        // differ between local files, compilations and the cloud catalog.
         let matches = candidates.filter { song in
             song.id > 0 && normalized(song.title) == title
                 && normalized(song.artists.joined()) == artist
-                && song.durationMS > 0 && abs(Double(song.durationMS) / 1000 - track.duration) <= 2
-                && (album.isEmpty || song.album.map(normalized) == album)
         }
         let unique = Dictionary(matches.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return unique.count == 1 ? unique.values.first : nil

@@ -46,16 +46,33 @@ nonisolated struct DesktopLibraryProjection: Sendable {
         var artistsAscending: Bool
         var albumsAscending: Bool
         var playlistOrder: Bool
+        var songsOnly = false
+        var showBrowser = true
     }
-    var source: [LocalTrack] = []
+    struct RowReference: Identifiable, Sendable {
+        let id: UUID
+        let index: Int
+    }
     var rows: [LocalTrack] = []
-    var display: [LocalMusicTrack] = []
+    var songListRows: [RowReference] = []
+    func song(at reference: RowReference) -> LocalTrack? {
+        guard rows.indices.contains(reference.index), rows[reference.index].id == reference.id else { return nil }
+        return rows[reference.index]
+    }
     var artists: [LocalMusicArtist] = []
     var albums: [LocalMusicAlbum] = []
     var decades: [LocalLibraryFacet] = []
     var albumArtists: [LocalLibraryFacet] = []
     var albumFacets: [LocalLibraryFacet] = []
     var columns = LocalLibraryColumnSelection()
+    private var rowIndexByPlaybackID: [Int: Int] = [:]
+    var artistIndex: [LocalLibraryAlphabetIndex.Item] = []
+    var albumIndex: [LocalLibraryAlphabetIndex.Item] = []
+    var songIndex: [LocalLibraryAlphabetIndex.Item] = []
+
+    func track(playbackID: Int) -> LocalTrack? {
+        rowIndexByPlaybackID[playbackID].map { rows[$0] }
+    }
 
     static func make(snapshot: LocalLibraryState, key: Key) -> Self {
         var result = Self()
@@ -64,9 +81,9 @@ nonisolated struct DesktopLibraryProjection: Sendable {
         let smart = key.source.hasPrefix("smart:") ? snapshot.smartPlaylists.first { $0.id == playlistID } : nil
         var values = snapshot.tracks
         if let manual {
-            let byID = Dictionary(values.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-            values = manual.trackIDs.compactMap { byID[$0] }
-        } else if let smart { values = values.filter { smart.matches($0, now: key.now) } }
+            let indices = Dictionary(values.indices.lazy.map { (snapshot.tracks[$0].id, $0) }, uniquingKeysWith: { first, _ in first })
+            values = manual.trackIDs.compactMap { id in indices[id].map { snapshot.tracks[$0] } }
+        } else if let smart { values = values.filter { smart.matches($0, now: key.now, rating: snapshot.rating(for: $0)) } }
         if key.source == "favorites" {
             values = values.filter {
                 let favorite: LocalLibraryFavorite
@@ -78,29 +95,48 @@ nonisolated struct DesktopLibraryProjection: Sendable {
                 return snapshot.userContent.favorites.contains(favorite)
             }
         }
-        result.source = values
         result.columns = LocalLibraryBrowse.reconcile(key.columns, in: values)
         let searched = LocalLibraryBrowse.search(values, query: key.query)
         let decades = LocalLibraryBrowse.filter(searched, selections: result.columns.decades, field: .decade)
         let artists = LocalLibraryBrowse.filter(decades, selections: result.columns.artists, field: .albumArtist)
-        result.decades = LocalLibraryBrowse.facets(searched, field: .decade)
-        result.albumArtists = LocalLibraryBrowse.facets(decades, field: .albumArtist)
-        result.albumFacets = LocalLibraryBrowse.facets(artists, field: .album)
+        if key.showBrowser {
+            result.decades = LocalLibraryBrowse.facets(searched, field: .decade)
+            result.albumArtists = LocalLibraryBrowse.facets(decades, field: .albumArtist)
+            result.albumFacets = LocalLibraryBrowse.facets(artists, field: .album)
+        }
         let positions = Dictionary((manual?.trackIDs ?? []).enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { a, _ in a })
         let filtered = LocalLibraryBrowse.filter(artists, selections: result.columns.albums, field: .album)
-        result.rows = filtered.filter {
-            (key.albumID == nil || $0.displayTrack.albumID == key.albumID) && (key.artistID == nil || $0.displayTrack.artistID == key.artistID)
-        }.sorted { a, b in
+        if key.albumID == nil && key.artistID == nil {
+            result.rows = filtered
+        } else {
+            result.rows = filtered.filter {
+                (key.albumID == nil || $0.displayTrack.albumID == key.albumID) && (key.artistID == nil || $0.displayTrack.artistID == key.artistID)
+            }
+        }
+        result.rows.sort { a, b in
             if manual != nil, key.playlistOrder, key.albumID == nil {
                 return key.ascending ? (positions[a.id] ?? 0) < (positions[b.id] ?? 0) : (positions[a.id] ?? 0) > (positions[b.id] ?? 0)
             }
-            let order = compare(a, b, sorting: key.sorting)
+            let order: ComparisonResult
+            if key.sorting == .rating {
+                let first = snapshot.rating(for: a), second = snapshot.rating(for: b)
+                order = first == second ? .orderedSame : first < second ? .orderedAscending : .orderedDescending
+            } else { order = compare(a, b, sorting: key.sorting) }
             return order == .orderedSame ? a.playbackID < b.playbackID : (key.ascending ? order == .orderedAscending : order == .orderedDescending)
         }
-        result.display = result.rows.map(\.displayTrack)
-        let albumValues = LocalMusicCatalog.albums(result.display), artistValues = LocalMusicCatalog.artists(result.display)
+        if key.songsOnly {
+            result.songListRows = result.rows.indices.map { RowReference(id: result.rows[$0].id, index: $0) }
+        }
+        result.songIndex = result.rows.map { .init(id: "track:\($0.id)", title: $0.title) }
+        guard !key.songsOnly else { return result }
+        let display = result.rows.map(\.displayTrack)
+        let albumValues = LocalMusicCatalog.albums(display), artistValues = LocalMusicCatalog.artists(display)
         result.albums = key.albumsAscending ? albumValues : Array(albumValues.reversed())
         result.artists = key.artistsAscending ? artistValues : Array(artistValues.reversed())
+        result.rowIndexByPlaybackID = Dictionary(result.rows.indices.lazy.map { (Int(result.rows[$0].playbackID), $0) }, uniquingKeysWith: { first, _ in first })
+        result.artistIndex = result.artists.map { .init(id: "artist:\($0.id)", title: $0.name) }
+        result.albumIndex = result.albums.map { .init(id: "album:\($0.id)", title: $0.title) }
+
         return result
     }
     static func cell(_ track: LocalTrack, column: DesktopLibraryColumn) -> String {

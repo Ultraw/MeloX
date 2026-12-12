@@ -110,7 +110,10 @@ struct DesktopAlbumDetailView: View {
         isLoading = true
         errorMessage = nil
         do {
+            async let favorites: Void = model.library.refresh(including: [.albums])
             let detail = try await model.api.album(id: albumID)
+            await favorites
+            try Task.checkCancellation()
             album = detail.0
             songs = detail.1
             let dynamicSubscription = (

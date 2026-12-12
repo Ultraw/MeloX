@@ -103,6 +103,48 @@ final class AuditRegressionTests: XCTestCase {
         let source = try await runtime.sourceInfo(Int(track.playbackID))
         XCTAssertEqual(source?.url, track.fileURL)
     }
+    func testStalePlaybackWriteRollsBackChangedRecordAndHalfPoint() async throws {
+        let (root, _, _, folder, track) = try await setup()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let db = root.appending(path: "db")
+        let current = try await LocalLibraryDatabase.open(at: db)
+        try await current.register(folder)
+        try await current.apply([track], folderID: folder.id)
+        let stale = try await LocalLibraryDatabase.open(at: db)
+        let baseline = await stale.snapshot()
+        try await current.recordPlayback(track.playbackID, played: true, skipped: false, at: Date())
+        do {
+            try await stale.recordPlayback(track.playbackID, played: false, skipped: true, completed: true, at: Date())
+            XCTFail("An outdated statistics write must not replace newer counters")
+        } catch LocalLibraryError.conflict { }
+        let staleAfter = await stale.snapshot()
+        XCTAssertEqual(staleAfter, baseline)
+        let disk = try await LocalLibraryDatabase.open(at: db).snapshot()
+        XCTAssertEqual(disk.tracks[0].playCount, 1)
+        XCTAssertEqual(disk.tracks[0].skipCount, 0)
+        XCTAssertTrue(disk.userContent.halfRatedSongs.isEmpty)
+        XCTAssertEqual(disk.revision, baseline.revision + 1)
+    }
+
+    func testArchivedPlaybackUpdateSurvivesReopenAndRestoration() async throws {
+        let (root, _, _, folder, track) = try await setup()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let db = root.appending(path: "db")
+        let store = try await LocalLibraryDatabase.open(at: db)
+        try await store.register(folder)
+        try await store.apply([track], folderID: folder.id)
+        try await store.removeFromLibrary([track.id])
+        try await store.recordPlayback(track.playbackID, played: true, skipped: false, completed: true, at: Date())
+        let reopened = try await LocalLibraryDatabase.open(at: db)
+        let archived = await reopened.snapshot()
+        XCTAssertTrue(archived.tracks.isEmpty)
+        XCTAssertEqual(archived.userContent.removals.first?.track.playCount, 1)
+        try await reopened.restoreRemoved([track.id])
+        let restored = await reopened.snapshot()
+        XCTAssertEqual(restored.tracks[0].playCount, 1)
+        XCTAssertEqual(restored.rating(for: restored.tracks[0]), 0.5)
+    }
+
     func testIncrementalPersistencePreservesUnchangedRowsAndReloadsAllUserChanges() async throws {
         let (root, _, _, folder, track) = try await setup()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -127,6 +169,169 @@ final class AuditRegressionTests: XCTestCase {
         XCTAssertEqual(actual.tracks.first { $0.id == tracks[2].id }?.playCount, 1)
         XCTAssertEqual(actual.userContent, expected.userContent)
         tracks.removeAll()
+    }
+
+    func testBackgroundCatalogRestoresOrderAndCommitsPlaybackDuringCompaction() async throws {
+        let (root, _, _, folder, original) = try await setup()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let db = root.appending(path: "db")
+        let store = try await LocalLibraryDatabase.open(at: db)
+        try await store.register(folder)
+        let tracks = (0..<82).reversed().map { i -> LocalTrack in
+            if i == 0 { return original }
+            var track = original
+            track.id = UUID(); track.playbackID += Int64(i)
+            track.relativePath = "\(i).flac"; track.fileURL = root.appending(path: track.relativePath)
+            return track
+        }
+        try await store.apply(tracks, folderID: folder.id)
+        let retired = tracks[1]
+        try await store.removeFromLibrary([retired.id])
+        try await store.linkCloudSong(.init(id: 73, title: original.title, artists: [], durationMS: 180_000), track: original)
+        let before = await store.snapshot()
+        await store.setBackgroundPlayback(true)
+        let compact = await store.isUsingPlaybackCatalog, checkpoint = await store.snapshot()
+        XCTAssertTrue(compact)
+        XCTAssertEqual(checkpoint, before)
+        let hydrated = await store.isUsingPlaybackCatalog
+        XCTAssertFalse(hydrated)
+        await store.setBackgroundPlayback(true, retainingPlaybackIDs: [Int(original.playbackID)])
+        let scanner = LocalLibraryScanner(store: store, reader: Reader(), artworkDirectory: root.appending(path: "art"))
+        let runtime = LocalLibraryRuntime(root: root, opening: { (store, scanner) })
+        let source = try await runtime.sourceInfo(Int(original.playbackID))
+        XCTAssertEqual(source?.url, original.fileURL)
+        let date = Date()
+        await runtime.record([.init(sessionID: UUID(), playbackID: 73, kind: .completed, date: date)])
+        try await store.recordPlayback(retired.playbackID, played: true, skipped: false, at: date)
+        try await store.recordPlayback(original.playbackID, played: true, skipped: false, at: date)
+        await runtime.recordPlaybackFailure(Int(original.playbackID), message: "Test error", at: date)
+        let current = try await store.playbackTrack(original.playbackID), removed = try await store.playbackTrack(retired.playbackID)
+        let archivedAfterWrites = await store.isUsingPlaybackCatalog, updated = await store.snapshot()
+        XCTAssertTrue(archivedAfterWrites)
+        XCTAssertEqual(current?.playCount, 1)
+        XCTAssertEqual(removed?.playCount, 1)
+        XCTAssertEqual(updated.rating(for: original), 0.5)
+        XCTAssertEqual(updated.tracks.map(\.id), before.tracks.map(\.id))
+        XCTAssertEqual(updated.userContent.refreshReport.playback.last?.trackID, original.id)
+        let reopened = try await LocalLibraryDatabase.open(at: db).snapshot()
+        XCTAssertEqual(reopened.userContent, updated.userContent)
+        XCTAssertEqual(reopened.tracks.first { $0.id == original.id }, current)
+        // A management write and a foreground transition may both arrive while
+        // statistics and the catalogue are changing.
+        await store.setBackgroundPlayback(true)
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            group.addTask { await store.setBackgroundPlayback(false) }
+            group.addTask { try await store.setRating(4, tracks: [original.id]) }
+            for _ in 0..<5 {
+                group.addTask { try await store.recordPlayback(original.playbackID, played: true, skipped: false, at: date) }
+            }
+            try await group.waitForAll()
+        }
+        let foreground = await store.snapshot(), stillArchived = await store.isUsingPlaybackCatalog
+        XCTAssertFalse(stillArchived)
+        XCTAssertEqual(foreground.tracks.map(\.id), before.tracks.map(\.id))
+        XCTAssertEqual(foreground.tracks.first { $0.id == original.id }?.playCount, 6)
+        XCTAssertEqual(foreground.rating(for: try XCTUnwrap(foreground.tracks.first { $0.id == original.id })), 4)
+    }
+
+    func testLateCloudWriteReturnsHiddenLibraryToPlaybackCatalog() async throws {
+        let (root, _, _, folder, original) = try await setup()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try await LocalLibraryDatabase.open(at: root.appending(path: "db"))
+        try await store.register(folder)
+        let tracks = (0..<72).map { i -> LocalTrack in
+            var track = original
+            track.id = UUID(); track.playbackID += Int64(i)
+            track.relativePath = "\(i).flac"; track.fileURL = root.appending(path: track.relativePath)
+            return track
+        }
+        try await store.apply(tracks, folderID: folder.id)
+        await store.setBackgroundPlayback(true, retainingPlaybackIDs: [Int(tracks[0].playbackID)])
+        // The network response arrives after the window already hid.
+        let report = LocalLibraryRefreshReport.Cloud(completed: true)
+        try await store.saveCloudReport(report)
+        let compact = await store.isUsingPlaybackCatalog
+        XCTAssertTrue(compact, "Finishing a cloud write after hide must release browsing records")
+        for _ in 0..<3 {
+            let feedback = try await store.feedbackSnapshot(Int(tracks[0].playbackID))
+            XCTAssertEqual(feedback.tracks, [tracks[0]])
+        }
+        let afterFeedback = await store.isUsingPlaybackCatalog
+        XCTAssertTrue(afterFeedback)
+
+        // Two overlapping real jobs can materialize the catalogue; only the
+        // final completion should release it while the window is hidden.
+        await store.beginFullCatalogJob()
+        await store.beginFullCatalogJob()
+        _ = await store.snapshot()
+        await store.endFullCatalogJob()
+        let firstFinished = await store.isUsingPlaybackCatalog
+        XCTAssertFalse(firstFinished)
+        await store.endFullCatalogJob()
+        let bothFinished = await store.isUsingPlaybackCatalog
+        XCTAssertTrue(bothFinished)
+
+        // A response from before the user returned must respect the latest
+        // visibility request and preserve the foreground state.
+        await store.beginFullCatalogJob()
+        await store.setBackgroundPlayback(false)
+        await store.endFullCatalogJob()
+        await store.releaseInactiveCatalog()
+        let stillForeground = await store.isUsingPlaybackCatalog
+        XCTAssertFalse(stillForeground)
+        let foreground = await store.snapshot()
+        XCTAssertEqual(foreground.tracks, tracks)
+        XCTAssertEqual(foreground.userContent.refreshReport.cloud, report)
+    }
+
+    func testCompactCatalogKeepsQueueOnTransientReadFailureAndLoadsOnceForBrowsing() async throws {
+        actor CountingReader: LocalPlaybackTrackPersistence {
+            let state: LocalLibraryState
+            var loads = 0, failing = false
+            init(_ state: LocalLibraryState) { self.state = state }
+            func setFailure(_ flag: Bool) { failing = flag }
+            func load() throws -> LocalLibraryState {
+                loads += 1
+                if failing { throw CocoaError(.fileReadUnknown) }
+                return state
+            }
+            func fetchPlaybackTrack(_ lookup: LocalPlaybackTrackLookup, revision: Int) throws -> LocalTrack? {
+                if failing { throw CocoaError(.fileReadUnknown) }
+                switch lookup {
+                case .id(let id): return state.tracks.first { $0.id == id }
+                case .playbackID(let id): return state.tracks.first { $0.playbackID == id }
+                }
+            }
+            func save(_ state: LocalLibraryState) throws { throw CocoaError(.fileWriteUnknown) }
+            func savePlaybackChange(track: LocalTrack?, userContent: LocalLibraryUserContent?,
+                                    replacingRevision: Int, schemaVersion: Int) throws { throw CocoaError(.fileWriteUnknown) }
+        }
+        let (root, _, _, folder, original) = try await setup()
+        defer { try? FileManager.default.removeItem(at: root) }
+        var base = LocalLibraryState()
+        base.folders = [folder]
+        base.tracks = (0..<65).map { i in
+            var track = original
+            track.id = UUID(); track.playbackID += Int64(i); track.relativePath = "\(i).flac"
+            track.fileURL = root.appending(path: track.relativePath)
+            return track
+        }
+        let reader = CountingReader(base)
+        let store = try await LocalLibraryStore.open(persistence: reader)
+        let queued = base.tracks[0]
+        await store.setBackgroundPlayback(true, retainingPlaybackIDs: [Int(queued.playbackID)])
+        await reader.setFailure(true)
+        let available = try await store.playbackTrack(queued.playbackID)
+        XCTAssertEqual(available, queued)
+        let recovery = await store.snapshot()
+        XCTAssertNotNil(recovery.readOnlyReason)
+        XCTAssertEqual(recovery.tracks, [queued])
+        await reader.setFailure(false)
+        let first = await store.snapshot(), second = await store.snapshot()
+        XCTAssertEqual(first, base)
+        XCTAssertEqual(second, base)
+        let loadCount = await reader.loads
+        XCTAssertEqual(loadCount, 3, "Only initial open, failed read and first successful browse should read all rows")
     }
 }
 

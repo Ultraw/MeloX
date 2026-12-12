@@ -6,16 +6,19 @@ import SwiftUI
 struct DesktopLibraryIndexedContent<Content: View>: View {
     let request: LocalLibraryAlphabetIndex.Request
     let content: Content
+    let scrollToTrack: ((UUID) -> Bool)?
     let bottomInset: CGFloat
+    @State private var indexRequested = false
     @State private var entries: [LocalLibraryAlphabetIndex.Entry] = []
     @State private var overScrollbar = false
     @State private var visible = false
     @State private var highlighted: String?
     @State private var jumpTask: Task<Void, Never>?
 
-    init(items: [LocalLibraryAlphabetIndex.Item], bottomInset: CGFloat = 0,
+    init(items: [LocalLibraryAlphabetIndex.Item], bottomInset: CGFloat = 0, scrollToTrack: ((UUID) -> Bool)? = nil,
          @ViewBuilder content: () -> Content) {
         request = .init(items: items)
+        self.scrollToTrack = scrollToTrack
         self.bottomInset = bottomInset
         self.content = content()
     }
@@ -25,21 +28,25 @@ struct DesktopLibraryIndexedContent<Content: View>: View {
             content.overlay {
                 GeometryReader { geometry in
                     ZStack(alignment: .trailing) {
-                        if !entries.isEmpty {
-                            DesktopLibraryIndexHoverArea { overScrollbar = $0 }
+                        if !request.items.isEmpty {
+                            let hover = $overScrollbar
+                            DesktopLibraryIndexHoverArea { hover.wrappedValue = $0 }
                                 .frame(width: visible ? 56 : 20)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
-                            letterIndex(proxy, availableHeight: geometry.size.height - 24 - bottomInset)
+                            if visible && !entries.isEmpty {
+                                letterIndex(proxy, availableHeight: geometry.size.height - 24 - bottomInset)
                                 .padding(.trailing, 22).padding(.bottom, bottomInset)
                                 .opacity(visible ? 1 : 0)
                                 .allowsHitTesting(visible)
                                 .accessibilityHidden(!visible)
+                            }
                         }
                     }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
                 }
             }
         }
-        .task(id: request) {
+        .task(id: indexRequested ? request : nil) {
+            guard indexRequested else { return }
             // Transliteration of a large collection runs off the UI thread and
             // is repeated only when names, filtering, or displayed order change.
             let request = request
@@ -54,11 +61,23 @@ struct DesktopLibraryIndexedContent<Content: View>: View {
         .onDisappear { jumpTask?.cancel() }
         .task(id: overScrollbar) {
             if overScrollbar {
+                indexRequested = true
                 withAnimation(.easeOut(duration: 0.12)) { visible = true }
             } else {
                 do { try await Task.sleep(for: .milliseconds(650)) } catch { return }
                 withAnimation(.easeOut(duration: 0.2)) { visible = false }
             }
+        }
+    }
+
+    private func scroll(to target: LocalLibraryAlphabetIndex.Item, using proxy: ScrollViewProxy) {
+        let parts = target.id.split(separator: ":", maxSplits: 1)
+        guard parts.count == 2 else { return }
+        if parts[0] == "track", let id = UUID(uuidString: String(parts[1])) {
+            if scrollToTrack?(id) == true { return }
+            proxy.scrollTo(id, anchor: .top)
+        } else if let id = Int(parts[1]) {
+            proxy.scrollTo(id, anchor: .top)
         }
     }
 
@@ -73,14 +92,14 @@ struct DesktopLibraryIndexedContent<Content: View>: View {
                         jumpTask?.cancel()
                         jumpTask = Task { @MainActor in
                             withAnimation(.easeInOut(duration: 0.2)) {
-                                proxy.scrollTo(entry.target.id, anchor: .top)
+                                scroll(to: entry.target, using: proxy)
                             }
                             // Native List and LazyVGrid first estimate unloaded
                             // rows. Once materialized, settle the exact anchor.
                             do { try await Task.sleep(for: .milliseconds(280)) } catch { return }
                             var transaction = Transaction()
                             transaction.disablesAnimations = true
-                            withTransaction(transaction) { proxy.scrollTo(entry.target.id, anchor: .top) }
+                            withTransaction(transaction) { scroll(to: entry.target, using: proxy) }
                         }
                     } label: {
                         Text(entry.letter).font(.system(size: 11, weight: .semibold, design: .rounded))
@@ -108,7 +127,12 @@ private struct DesktopLibraryIndexHoverArea: NSViewRepresentable {
 
     func makeNSView(context: Context) -> TrackingView { TrackingView() }
     func updateNSView(_ nsView: TrackingView, context: Context) { nsView.onHover = onHover }
-    static func dismantleNSView(_ nsView: TrackingView, coordinator: ()) { nsView.stopMonitoring() }
+    static func dismantleNSView(_ nsView: TrackingView, coordinator: ()) {
+        nsView.stopMonitoring()
+        // AppKit may retain old key views after removal. Do not let the hover
+        // callback retain the entire library view and its projection with it.
+        nsView.onHover = nil
+    }
 
     final class TrackingView: NSView {
         var onHover: ((Bool) -> Void)?

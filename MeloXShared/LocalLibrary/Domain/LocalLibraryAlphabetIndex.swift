@@ -33,6 +33,13 @@ nonisolated enum LocalLibraryAlphabetIndex {
     }
 
     static func initial(for title: String) -> String {
+        // For ASCII initials the transliterator cannot change the index letter.
+        for byte in title.utf8 {
+            if (65...90).contains(byte) { return String(UnicodeScalar(byte)) }
+            if (97...122).contains(byte) { return String(UnicodeScalar(byte - 32)) }
+            if (48...57).contains(byte) { return "#" }
+            if byte >= 128 { break }
+        }
         let latin = title.applyingTransform(.toLatin, reverse: false) ?? title
         let normalized = latin.folding(options: [.diacriticInsensitive, .widthInsensitive],
                                        locale: Locale(identifier: "en_US_POSIX")).uppercased()

@@ -20,9 +20,10 @@ struct DesktopNowPlayingGlassCapsule: ViewModifier {
 }
 
 struct DesktopNowPlayingCircularGlass: ViewModifier {
+    var size: CGFloat = 28
     func body(content: Content) -> some View {
         content
-            .frame(width: 28, height: 28)
+            .frame(width: size, height: size)
             .foregroundStyle(.white)
             .background(.white.opacity(0.12), in: .circle)
             .overlay {

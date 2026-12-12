@@ -15,6 +15,16 @@ struct DesktopBottomMetadataSlot: View {
     @GestureState private var isProgressPressed = false
 
     var body: some View {
+        HStack(spacing: 4) {
+            progressMetadata
+                .frame(maxWidth: .infinity)
+            DesktopBottomSongFavorite(song: song)
+            playerMenu
+        }
+        .frame(height: DesktopBottomPlayerMetrics.outerHeight)
+    }
+
+    private var progressMetadata: some View {
         ZStack(alignment: .bottom) {
             metadataContent
                 .blur(radius: isProgressExpanded ? 7 : 0)
@@ -80,7 +90,6 @@ struct DesktopBottomMetadataSlot: View {
             .padding(.bottom, 8)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
 
-            playerMenu
         }
     }
 

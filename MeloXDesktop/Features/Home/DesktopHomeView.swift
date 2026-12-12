@@ -127,6 +127,7 @@ struct DesktopHomeView: View {
         }
         .navigationTitle("")
         .task { await model.home.load() }
+        .task { await model.library.refresh(including: [.history]) }
     }
 
     @ViewBuilder

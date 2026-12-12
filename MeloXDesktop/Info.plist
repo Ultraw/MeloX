@@ -34,6 +34,16 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.music</string>
+	<key>LSEnvironment</key>
+	<dict>
+		<!-- Return freed allocator pages instead of caching them after the library closes. -->
+		<key>MallocSpaceEfficient</key>
+		<string>1</string>
+		<key>MallocLargeCache</key>
+		<string>0</string>
+		<key>MallocXzoneThreadCaching</key>
+		<string>0</string>
+	</dict>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSMicrophoneUsageDescription</key>

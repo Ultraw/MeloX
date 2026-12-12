@@ -19,6 +19,10 @@ import Foundation
         let full = DesktopLibraryProjection.make(snapshot: snapshot, key: key)
         precondition(full.rows.count == 1974 && full.artists.count == 100)
         precondition(full.rows[0].title == "Song 0" && full.rows[2].title == "Song 2")
+        precondition(full.rows.allSatisfy { full.track(playbackID: Int($0.playbackID))?.id == $0.id })
+        precondition(full.songIndex.map(\.title) == full.rows.map(\.title))
+        precondition(full.albumIndex.map(\.title) == full.albums.map(\.title))
+        precondition(full.artistIndex.map(\.title) == full.artists.map(\.name))
         print("Projection: 1974 tracks in \(Date().timeIntervalSince(start)) s off-main; \(full.albums.count) albums")
         key.query = "nothing-matches"
         let empty = DesktopLibraryProjection.make(snapshot: snapshot, key: key)
@@ -29,9 +33,20 @@ import Foundation
         key.artistID = restored.artists[0].id
         let detail = DesktopLibraryProjection.make(snapshot: snapshot, key: key)
         precondition(!detail.rows.isEmpty && detail.rows.allSatisfy { $0.displayTrack.artistID == key.artistID })
+        precondition(detail.rows.allSatisfy { detail.track(playbackID: Int($0.playbackID))?.id == $0.id })
+        precondition(detail.albums.flatMap(\.tracks).allSatisfy { detail.track(playbackID: $0.id) != nil })
         key.artistID = nil; key.ascending = false
         let descending = DesktopLibraryProjection.make(snapshot: snapshot, key: key)
         precondition(descending.rows.map(\.id) == full.rows.reversed().map(\.id))
+        key.columns.artists = [LocalLibraryBrowse.key(snapshot.tracks[0], facet: .albumArtist)]
+        let filtered = DesktopLibraryProjection.make(snapshot: snapshot, key: key)
+        key.showBrowser = false
+        let hidden = DesktopLibraryProjection.make(snapshot: snapshot, key: key)
+        precondition(hidden.decades.isEmpty && hidden.albumArtists.isEmpty && hidden.albumFacets.isEmpty)
+        precondition(!filtered.decades.isEmpty && !filtered.albumArtists.isEmpty && !filtered.albumFacets.isEmpty)
+        precondition(hidden.columns == filtered.columns && hidden.rows.map(\.id) == filtered.rows.map(\.id))
+        precondition(!hidden.rows.isEmpty && hidden.rows.count < full.rows.count)
+        key.columns.artists = []
         let ids = Array(snapshot.tracks.prefix(3).map(\.id).reversed())
         let playlist = LocalPlaylist(name: "Ordered", trackIDs: ids)
         snapshot.userContent.playlists = [playlist]

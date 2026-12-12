@@ -100,6 +100,14 @@ final class SmartPlaylistTests: XCTestCase {
         XCTAssertEqual(LocalLibraryBrowse.filter(rows, selection: selection).compactMap(\.year), [1990, 1999, 2000, 2009])
         XCTAssertEqual(LocalLibraryBrowse.filter(rows, selections: ["unknown:decade"], field: .decade).count, 3)
     }
+    func testFacetUsesLowestPlaybackIDForNormalizedLabel() {
+        var first = track(), second = first
+        first.metadata.albumArtist = "SÖLO"
+        second.metadata.albumArtist = "solo"
+        second.playbackID = first.playbackID + 1
+        let facets = LocalLibraryBrowse.facets([second, first], field: .albumArtist)
+        XCTAssertEqual(facets, [.init(id: "v:solo", label: "SÖLO", count: 2)])
+    }
     func testV1MigrationAndPlaylistPersistence() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "MeloX-SchemaMigration-" + UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

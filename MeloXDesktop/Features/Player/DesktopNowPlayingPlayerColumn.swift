@@ -27,7 +27,9 @@ struct DesktopNowPlayingPlayerColumn: View {
 
                 Spacer(minLength: 6 * elementScale)
 
-                if (model.player.currentSong?.id ?? 0) > 0 { favoriteButton(elementScale: elementScale) }
+                if let song = model.player.currentSong {
+                    DesktopPlayerLocalSongFeedback(song: song, controlHeight: 28 * elementScale)
+                }
                 playerMenu(elementScale: elementScale)
             }
             .padding(.top, layout.metadataTopInset)
@@ -83,32 +85,6 @@ struct DesktopNowPlayingPlayerColumn: View {
             .foregroundStyle(.white.opacity(0.60))
             .lineLimit(1)
         }
-    }
-
-    private func favoriteButton(elementScale: CGFloat) -> some View {
-        Button {
-            guard let song = model.player.currentSong else { return }
-            model.library.toggle(song: song)
-        } label: {
-            Image(
-                systemName: model.player.currentSong.map {
-                    model.library.contains(song: $0)
-                } == true ? "star.fill" : "star"
-            )
-            .font(
-                .system(
-                    size: 13 * elementScale,
-                    weight: .semibold
-                )
-            )
-            .frame(
-                width: 28 * elementScale,
-                height: 28 * elementScale
-            )
-            .contentShape(.circle)
-        }
-        .buttonStyle(.plain)
-        .modifier(DesktopNowPlayingCircularGlass())
     }
 
     private func playerMenu(elementScale: CGFloat) -> some View {
@@ -175,6 +151,6 @@ struct DesktopNowPlayingPlayerColumn: View {
         .fixedSize()
         .tint(.white)
         .foregroundStyle(.white)
-        .modifier(DesktopNowPlayingCircularGlass())
+        .modifier(DesktopNowPlayingCircularGlass(size: 28 * elementScale))
     }
 }

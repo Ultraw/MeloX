@@ -19,7 +19,6 @@ struct DesktopAccountView: View {
             } else if model.library.isLoggedIn {
                 Color.clear
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .task { await model.library.refresh(force: true) }
             } else {
                 ContentUnavailableView {
                     Label("ui.account.login_netease", systemImage: "person.crop.circle.badge.plus")
@@ -40,6 +39,7 @@ struct DesktopAccountView: View {
             .padding(.bottom, 16)
         }
         .frame(width: 500, height: 600)
+        .task { await model.library.refresh(including: [.accountDetail]) }
         .confirmationDialog(
             L10n.string("ui.settings.account.logout.confirmation"),
             isPresented: $showsLogoutConfirmation

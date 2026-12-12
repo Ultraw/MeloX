@@ -39,10 +39,23 @@ final class LibraryStore {
     private var loadedCookie: String?
 
     @ObservationIgnored
-    private var refreshingCookie: String?
+    private var accountCookie: String?
+    @ObservationIgnored private var accountGeneration = UUID()
+    @ObservationIgnored private var activeLoads: [AccountCollection: Task<Void, Never>] = [:]
+    @ObservationIgnored private var loadedCollections: Set<AccountCollection> = []
+    @ObservationIgnored private var collectionFailures: [AccountCollection: String] = [:]
+    @ObservationIgnored private var refreshingCallers = 0
+
+    nonisolated enum AccountCollection: CaseIterable, Hashable, Sendable {
+        case profile, playlists, songs, albums, artists, podcasts, history, accountDetail
+        static let basics: Set<Self> = [.profile, .playlists, .songs]
+    }
 
     @ObservationIgnored
     private var favoriteSongIDs: [Int] = []
+
+    @ObservationIgnored
+    private var additionalFavoriteSummaries: [Int: LocalCloudSong] = [:]
 
     private var favoriteSongIDSet: Set<Int> = []
 
@@ -99,40 +112,57 @@ final class LibraryStore {
         return !cookie.isEmpty && loadedCookie == cookie ? profile?.id : nil
     }
 
-    /// Full metadata for matching local files; this does not start playback.
-    func cloudSongFavorites(refresh shouldRefresh: Bool) async throws -> (Int, Set<Int>, [Song]) {
+    /// Local matching needs only names and durations. The favorites browser owns its pages of full songs.
+    func cloudSongFavorites(refresh shouldRefresh: Bool) async throws -> (Int, Set<Int>, [LocalCloudSong]) {
         guard isLoggedIn else { throw LocalCloudFavoriteError.loginRequired }
-        if cloudFavoriteAccountID == nil { await refresh() }
+        if cloudFavoriteAccountID == nil || !hasLoadedSongFavorites { await refresh(including: []) }
         let cookie = settings.cookie.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let userID = cloudFavoriteAccountID else { throw LocalCloudFavoriteError.loginRequired }
+        func validate(revision: Int) throws {
+            try Task.checkCancellation()
+            guard cloudFavoriteAccountID == userID,
+                  settings.cookie.trimmingCharacters(in: .whitespacesAndNewlines) == cookie else {
+                throw LocalCloudFavoriteError.accountChanged
+            }
+            guard songFavoritesRevision == revision else { throw LocalLibraryError.conflict }
+        }
         if shouldRefresh || !hasLoadedSongFavorites {
             let revision = songFavoritesRevision
             let ids = try await api.likedSongIDs(userID: userID, likedPlaylistID: likedPlaylistID)
-            guard songFavoritesRevision == revision else { throw LocalLibraryError.conflict }
-            guard settings.cookie.trimmingCharacters(in: .whitespacesAndNewlines) == cookie else {
-                throw LocalCloudFavoriteError.accountChanged
-            }
+            try validate(revision: revision)
             if ids != favoriteSongIDs {
                 let page = try await api.songDetailsPage(ids: ids, offset: 0, limit: favoriteSongPageSize)
-                guard songFavoritesRevision == revision else { throw LocalLibraryError.conflict }
-                guard settings.cookie.trimmingCharacters(in: .whitespacesAndNewlines) == cookie else {
-                    throw LocalCloudFavoriteError.accountChanged
-                }
+                try validate(revision: revision)
                 favoriteSongIDs = ids; favoriteSongIDSet = Set(ids)
+                additionalFavoriteSummaries = additionalFavoriteSummaries.filter { favoriteSongIDSet.contains($0.key) }
                 favoriteSongTotalCount = ids.count; favoriteSongs = page.songs
                 favoriteSongsNextOffset = page.nextOffset
                 songFavoritesRevision += 1
             }
             hasLoadedSongFavorites = true
         }
-        let snapshotIDs = favoriteSongIDSet
-        let songs = try await favoriteSongsForPlayback()
-        guard cloudFavoriteAccountID == userID,
-              settings.cookie.trimmingCharacters(in: .whitespacesAndNewlines) == cookie else {
-            throw LocalCloudFavoriteError.accountChanged
+        let revision = songFavoritesRevision
+        if let favoriteSongPageLoadTask { await favoriteSongPageLoadTask.value }
+        try validate(revision: revision)
+        let ids = favoriteSongIDs
+        var summaries = additionalFavoriteSummaries
+        for song in favoriteSongs where song.id > 0 {
+            summaries[song.id] = LocalCloudSong(song: song)
         }
-        guard favoriteSongIDSet == snapshotIDs else { throw LocalLibraryError.conflict }
-        return (userID, snapshotIDs, songs)
+        let missingIDs = ids.filter { $0 > 0 && summaries[$0] == nil }
+        for offset in stride(from: 0, to: missingIDs.count, by: favoriteSongPageSize) {
+            let page = try await api.songDetailsPage(ids: missingIDs, offset: offset, limit: favoriteSongPageSize)
+            try validate(revision: revision)
+            for song in page.songs {
+                summaries[song.id] = LocalCloudSong(song: song)
+            }
+        }
+        try validate(revision: revision)
+        let result = ids.compactMap { summaries[$0] }
+        // Subsequent syncs can reuse the summaries outside the loaded browser pages.
+        for song in favoriteSongs { summaries.removeValue(forKey: song.id) }
+        additionalFavoriteSummaries = summaries
+        return (userID, favoriteSongIDSet, result)
     }
 
     func setCloudSongFavorite(_ song: Song, enabled: Bool) async throws {
@@ -181,172 +211,155 @@ final class LibraryStore {
         playlist.creator?.userID != profile?.id
     }
 
-    func refresh(force: Bool = false) async {
+    func refresh(force: Bool = false,
+                 including collections: Set<AccountCollection> = Set(AccountCollection.allCases)) async {
         let cookie = settings.cookie.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cookie.isEmpty else {
-            clearAccountData()
+            if accountCookie != nil { clearAccountData() }
             return
         }
-        guard refreshingCookie != cookie else { return }
-        guard force || loadedCookie != cookie || phase != .loaded else { return }
+        if cookie != accountCookie {
+            clearAccountData()
+            accountCookie = cookie
+        }
+        var requested = AccountCollection.basics.union(collections)
+        if !settings.isContentFeatureEnabled(.podcasts) { requested.remove(.podcasts) }
+        if !settings.isContentFeatureEnabled(.listeningHistory) { requested.remove(.history) }
+        guard force || !requested.isSubset(of: loadedCollections) || !activeLoads.isEmpty else { return }
 
-        if loadedCookie != cookie {
-            clearRemoteContent()
-        }
-        refreshingCookie = cookie
-        defer {
-            if refreshingCookie == cookie {
-                refreshingCookie = nil
-            }
-        }
+        let generation = accountGeneration
+        refreshingCallers += 1
         phase = .loading
-        errorMessage = nil
-        favoriteSongsLoadMoreError = nil
-        subscribedPodcastsLoadMoreError = nil
-
-        do {
-            let loadedProfile = try await api.accountProfile()
-            try Task.checkCancellation()
-
-            profile = loadedProfile
-            loadedCookie = cookie
-
-            var partialFailures: [String] = []
-            do {
-                let loadedAccountDetail = try await api.userDetail(
-                    userID: loadedProfile.id
-                )
-                accountDetail = loadedAccountDetail
-                profile = loadedAccountDetail.profile
-            } catch is CancellationError {
-                return
-            } catch {
-                // The account endpoint still provides enough identity data
-                // for the settings row when extended profile details fail.
+        defer {
+            if accountGeneration == generation {
+                refreshingCallers -= 1
+                if refreshingCallers == 0 { finishRefresh() }
             }
-
-            var loadedPlaylists: [Playlist] = []
-            do {
-                loadedPlaylists = try await api.userPlaylists(userID: loadedProfile.id)
-                // 网易云把“我喜欢的音乐”作为返回列表的第一项；参考项目
-                // 同样在歌单页隐藏这一项，歌曲页单独展示其中的歌曲。
-                likedPlaylistID = loadedPlaylists.first?.id
-                favoritePlaylists = Array(loadedPlaylists.dropFirst())
-            } catch is CancellationError {
-                return
-            } catch {
-                partialFailures.append(
-                    L10n.format("ui.library.error.playlists", error.localizedDescription)
-                )
-            }
-
-            do {
-                favoriteAlbums = try await api.subscribedAlbums()
-            } catch is CancellationError {
-                return
-            } catch {
-                partialFailures.append(
-                    L10n.format("ui.desktop.library.error.favorite_albums", error.localizedDescription)
-                )
-            }
-
-            do {
-                favoriteArtists = try await api.subscribedArtists()
-            } catch is CancellationError {
-                return
-            } catch {
-                partialFailures.append(
-                    L10n.format("ui.desktop.library.error.favorite_artists", error.localizedDescription)
-                )
-            }
-
-            if settings.isContentFeatureEnabled(.podcasts) {
-                do {
-                    let page = try await api.subscribedPodcasts(
-                        limit: subscribedPodcastPageSize
-                    )
-                    try Task.checkCancellation()
-                    subscribedPodcasts = normalizedSubscribedPodcasts(
-                        page.podcasts
-                    )
-                    subscribedPodcastTotalCount = max(
-                        page.totalCount ?? subscribedPodcasts.count,
-                        subscribedPodcasts.count
-                    )
-                    subscribedPodcastsNextOffset = page.podcasts.count
-                    hasMoreSubscribedPodcasts = page.hasMore
-                    subscribedPodcastsLoadMoreError = nil
-                } catch is CancellationError {
-                    return
-                } catch {
-                    partialFailures.append(
-                        L10n.format("ui.library.error.subscribed_podcasts", error.localizedDescription)
-                    )
+        }
+        // Every consumer waits for its own collections. Overlapping calls share each in-flight request.
+        for collection in AccountCollection.allCases where requested.contains(collection) {
+            guard accountGeneration == generation, !Task.isCancelled else { return }
+            if let active = activeLoads[collection] {
+                await active.value
+            } else if force || !loadedCollections.contains(collection) {
+                let task = Task {
+                    await load(collection, cookie: cookie, generation: generation)
                 }
+                activeLoads[collection] = task
+                await task.value
             }
+            if collection == .profile && profile == nil { return }
+        }
+    }
 
-            do {
-                let loadedSongIDs = try await api.likedSongIDs(
-                    userID: loadedProfile.id,
-                    likedPlaylistID: likedPlaylistID
-                )
-                let firstPage = try await api.songDetailsPage(
-                    ids: loadedSongIDs,
-                    offset: 0,
-                    limit: favoriteSongPageSize
-                )
-                try Task.checkCancellation()
-                favoriteSongIDs = loadedSongIDs
-                favoriteSongIDSet = Set(loadedSongIDs)
-                favoriteSongTotalCount = loadedSongIDs.count
-                favoriteSongs = firstPage.songs
-                favoriteSongsNextOffset = firstPage.nextOffset
+    private func load(_ collection: AccountCollection, cookie: String, generation: UUID) async {
+        func validate() throws {
+            try Task.checkCancellation()
+            guard accountGeneration == generation,
+                  settings.cookie.trimmingCharacters(in: .whitespacesAndNewlines) == cookie else {
+                throw CancellationError()
+            }
+        }
+        defer {
+            if accountGeneration == generation { activeLoads[collection] = nil }
+        }
+        do {
+            try validate()
+            switch collection {
+            case .profile:
+                let result = try await api.accountProfile()
+                try validate()
+                profile = result
+                loadedCookie = cookie
+            case .playlists:
+                guard let userID = profile?.id else { return }
+                let playlists = try await api.userPlaylists(userID: userID)
+                try validate()
+                likedPlaylistID = playlists.first?.id
+                favoritePlaylists = Array(playlists.dropFirst())
+            case .songs:
+                guard let userID = profile?.id else { return }
+                let revision = songFavoritesRevision
+                let ids = try await api.likedSongIDs(userID: userID, likedPlaylistID: likedPlaylistID)
+                try validate()
+                let page = try await api.songDetailsPage(ids: ids, offset: 0, limit: favoriteSongPageSize)
+                try validate()
+                guard songFavoritesRevision == revision else { return }
+                favoriteSongIDs = ids
+                favoriteSongIDSet = Set(ids)
+                additionalFavoriteSummaries = [:]
+                favoriteSongTotalCount = ids.count
+                favoriteSongs = page.songs
+                favoriteSongsNextOffset = page.nextOffset
                 favoriteSongsLoadMoreError = nil
                 songFavoritesRevision += 1
                 hasLoadedSongFavorites = true
-            } catch is CancellationError {
-                return
-            } catch {
-                partialFailures.append(
-                    L10n.format("ui.library.error.favorite_songs", error.localizedDescription)
-                )
-            }
-
-            if settings.isContentFeatureEnabled(.listeningHistory) {
-                do {
-                    recentSongs = try await api.recentSongs()
-                } catch is CancellationError {
-                    return
-                } catch {
-                    partialFailures.append(
-                        L10n.format("ui.library.error.history", error.localizedDescription)
-                    )
+            case .albums:
+                let albums = try await api.subscribedAlbums()
+                try validate()
+                favoriteAlbums = albums
+            case .artists:
+                let artists = try await api.subscribedArtists()
+                try validate()
+                favoriteArtists = artists
+            case .podcasts:
+                let page = try await api.subscribedPodcasts(limit: subscribedPodcastPageSize)
+                try validate()
+                subscribedPodcasts = normalizedSubscribedPodcasts(page.podcasts)
+                subscribedPodcastTotalCount = max(page.totalCount ?? subscribedPodcasts.count, subscribedPodcasts.count)
+                subscribedPodcastsNextOffset = page.podcasts.count
+                hasMoreSubscribedPodcasts = page.hasMore
+                subscribedPodcastsLoadMoreError = nil
+            case .history:
+                let remote = try await api.recentSongs()
+                try validate()
+                if loadedCollections.contains(.history) {
+                    recentSongs = remote
+                } else {
+                    // Local playback may have progressed before the first visit to history.
+                    let localIDs = Set(recentSongs.map(\.id))
+                    recentSongs = Array((recentSongs + remote.filter { !localIDs.contains($0.id) }).prefix(100))
                 }
+            case .accountDetail:
+                guard let userID = profile?.id else { return }
+                let detail = try await api.userDetail(userID: userID)
+                try validate()
+                accountDetail = detail
+                profile = detail.profile
             }
-
-            if !partialFailures.isEmpty {
-                errorMessage = L10n.format(
-                    "ui.library.error.partial",
-                    partialFailures.joined(separator: "\n")
-                )
-            }
-            phase = .loaded
-        } catch is CancellationError {
-            return
-        } catch APIError.notLoggedIn {
-            settings.clearAccount()
-            clearAccountData()
+            collectionFailures[collection] = nil
+            loadedCollections.insert(collection)
         } catch {
-            if profile == nil {
-                phase = .failed(error.localizedDescription)
-            } else {
-                phase = .loaded
-                errorMessage = L10n.format(
-                    "ui.library.error.account_refresh",
-                    error.localizedDescription
-                )
+            guard (try? validate()) != nil, !(error is CancellationError) else { return }
+            if collection == .profile, case APIError.notLoggedIn = error {
+                settings.clearAccount()
+                clearAccountData()
+                return
             }
+            let key: String
+            switch collection {
+            case .profile: key = "ui.library.error.account_refresh"
+            case .playlists: key = "ui.library.error.playlists"
+            case .songs: key = "ui.library.error.favorite_songs"
+            case .albums: key = "ui.desktop.library.error.favorite_albums"
+            case .artists: key = "ui.desktop.library.error.favorite_artists"
+            case .podcasts: key = "ui.library.error.subscribed_podcasts"
+            case .history: key = "ui.library.error.history"
+            case .accountDetail: return // The basic profile remains available.
+            }
+            collectionFailures[collection] = L10n.format(key, error.localizedDescription)
         }
+    }
+
+    private func finishRefresh() {
+        if profile == nil, let failure = collectionFailures[.profile] {
+            phase = .failed(failure)
+            errorMessage = failure
+            return
+        }
+        phase = .loaded
+        let failures = AccountCollection.allCases.compactMap { collectionFailures[$0] }
+        errorMessage = failures.isEmpty ? nil : L10n.format("ui.library.error.partial", failures.joined(separator: "\n"))
     }
 
     func loadMoreFavoriteSongs() async {
@@ -416,6 +429,7 @@ final class LibraryStore {
 
         if favoriteSongIDs == requestedIDs {
             favoriteSongs = songs
+            additionalFavoriteSummaries = [:]
             favoriteSongsNextOffset = requestedIDs.count
             favoriteSongsLoadMoreError = nil
         }
@@ -448,6 +462,7 @@ final class LibraryStore {
                     loadedIDs.insert($0.id).inserted
                 }
             )
+            for song in page.songs { additionalFavoriteSummaries.removeValue(forKey: song.id) }
             favoriteSongsNextOffset = page.nextOffset
         } catch is CancellationError {
             return
@@ -720,6 +735,13 @@ final class LibraryStore {
     }
 
     func clearAccountData() {
+        for task in activeLoads.values { task.cancel() }
+        activeLoads = [:]
+        loadedCollections = []
+        collectionFailures = [:]
+        refreshingCallers = 0
+        accountCookie = nil
+        accountGeneration = UUID()
         loadedCookie = nil
         clearRemoteContent()
         phase = .loaded
@@ -753,6 +775,7 @@ final class LibraryStore {
         likedPlaylistID = nil
         favoriteSongIDs = []
         favoriteSongIDSet = []
+        additionalFavoriteSummaries = [:]
         songFavoriteWrites = [:]
         songFavoritesRevision += 1
         hasLoadedSongFavorites = false
@@ -778,6 +801,7 @@ final class LibraryStore {
             }
         }
         favoriteSongIDSet.remove(song.id)
+        additionalFavoriteSummaries.removeValue(forKey: song.id)
         favoriteSongs.removeAll { $0.id == song.id }
 
         if isLiked {

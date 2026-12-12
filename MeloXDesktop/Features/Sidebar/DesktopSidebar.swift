@@ -2,6 +2,7 @@ import SwiftUI
 
 struct DesktopSidebar: View {
     @Environment(DesktopAppModel.self) private var model
+    @Environment(\.desktopWindowContentVisible) private var windowContentVisible
     @State private var sidebarFrame = CGRect(
         x: 8,
         y: 8,
@@ -43,8 +44,10 @@ struct DesktopSidebar: View {
         }
         .tabViewStyle(.sidebarAdaptable)
         .overlay(alignment: .bottom) {
+            if windowContentVisible {
             DesktopGlobalBottomPlayer()
                 .padding(.leading, max(sidebarFrame.maxX, 0))
+            }
         }
         .overlay(alignment: .bottomLeading) {
             pinnedFooter
@@ -67,6 +70,7 @@ struct DesktopSidebar: View {
             get: { ui.inspector != nil },
             set: { if !$0 { ui.inspector = nil } }
         )) {
+            if windowContentVisible {
             DesktopPlayerSidePanel(
                 selection: ui.retainedInspector,
                 isPresented: ui.inspector != nil
@@ -77,6 +81,7 @@ struct DesktopSidebar: View {
                 max: DesktopMainWindowMetrics.maximumPlayerSidePanelWidth
             )
             .interactiveDismissDisabled()
+            }
         }
         .onChange(
             of: model.settings.contentFeatures.disabledFeatures

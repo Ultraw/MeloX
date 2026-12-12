@@ -1,6 +1,7 @@
 import AppKit
 import AVFoundation
 import MediaPlayer
+import ImageIO
 
 @MainActor
 final class NowPlayingSession {
@@ -15,6 +16,13 @@ final class NowPlayingSession {
     private var nowPlayingInfo: [String: Any] = [:]
     private var artworkTask: Task<Void, Never>?
     private var representedSongID: Int?
+    // An isolated playback check should own the same decoded artwork as the
+    // player without claiming the user's system media controls.
+    private let publishesToSystem = !DesktopBackgroundPlaybackCheck.isEnabled
+
+    var artworkSongID: Int? {
+        nowPlayingInfo[MPMediaItemPropertyArtwork] is MPMediaItemArtwork ? representedSongID : nil
+    }
 
     private var nowPlayingCenter: MPNowPlayingInfoCenter {
         .default()
@@ -25,6 +33,7 @@ final class NowPlayingSession {
     }
 
     init() {
+        guard publishesToSystem else { return }
         installRemoteCommands()
     }
 
@@ -78,7 +87,7 @@ final class NowPlayingSession {
         } else if let albumID = song.album?.id {
             nowPlayingInfo[MPNowPlayingInfoCollectionIdentifier] = "netease:album:\(albumID)"
         }
-        nowPlayingCenter.nowPlayingInfo = nowPlayingInfo
+        publishInfo()
         loadArtwork(from: song.album?.artworkURL, songID: song.id)
     }
 
@@ -104,7 +113,7 @@ final class NowPlayingSession {
 
         nowPlayingInfo[MPMediaItemPropertyTitle] = metadata.title
         nowPlayingInfo[MPMediaItemPropertyArtist] = metadata.subtitle
-        nowPlayingCenter.nowPlayingInfo = nowPlayingInfo
+        publishInfo()
     }
 
     func updatePlayback(
@@ -117,8 +126,10 @@ final class NowPlayingSession {
         nowPlayingInfo[MPNowPlayingInfoPropertyElapsedPlaybackTime] = max(position, 0)
         nowPlayingInfo[MPNowPlayingInfoPropertyPlaybackRate] = isPlaying ? 1.0 : 0.0
         nowPlayingInfo[MPNowPlayingInfoPropertyDefaultPlaybackRate] = 1.0
-        nowPlayingCenter.nowPlayingInfo = nowPlayingInfo
-        nowPlayingCenter.playbackState = isPlaying ? .playing : .paused
+        publishInfo()
+        if publishesToSystem {
+            nowPlayingCenter.playbackState = isPlaying ? .playing : .paused
+        }
     }
 
     func clear() {
@@ -126,9 +137,17 @@ final class NowPlayingSession {
         artworkTask?.cancel()
         artworkTask = nil
         nowPlayingInfo = [:]
-        nowPlayingCenter.nowPlayingInfo = nil
-        nowPlayingCenter.playbackState = .stopped
+        if publishesToSystem {
+            nowPlayingCenter.nowPlayingInfo = nil
+            nowPlayingCenter.playbackState = .stopped
+        }
         setPlaybackCommandsEnabled(false)
+    }
+
+    private func publishInfo() {
+        if publishesToSystem {
+            nowPlayingCenter.nowPlayingInfo = nowPlayingInfo
+        }
     }
 
     private func installRemoteCommands() {
@@ -176,6 +195,7 @@ final class NowPlayingSession {
     }
 
     private func setPlaybackCommandsEnabled(_ isEnabled: Bool) {
+        guard publishesToSystem else { return }
         // Availability describes supported actions. The current transport
         // state is published separately through MPNowPlayingInfoCenter.
         commandCenter.playCommand.isEnabled = isEnabled
@@ -195,14 +215,36 @@ final class NowPlayingSession {
         guard let url else { return }
         artworkTask = Task { [weak self] in
             do {
-                let (data, _) = try await URLSession.shared.data(from: url)
+                let thumbnail: CGImage?
+                if url.isFileURL {
+                    thumbnail = await Task.detached(priority: .utility) {
+                        LocalLibraryImageCache.decode(url, pixels: 512)
+                    }.value
+                } else {
+                    let requestURL = ArtworkDataLoader.optimizedURL(url, preferredPixelSize: 512)
+                    let (data, _) = try await URLSession.shared.data(from: requestURL)
+                    thumbnail = await Task.detached(priority: .utility) {
+                        autoreleasepool {
+                            guard let source = CGImageSourceCreateWithData(data as CFData,
+                                [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil as CGImage? }
+                            return CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                                kCGImageSourceThumbnailMaxPixelSize: 512,
+                                kCGImageSourceCreateThumbnailWithTransform: true,
+                                kCGImageSourceShouldCacheImmediately: true
+                            ] as CFDictionary)
+                        }
+                    }.value
+                }
                 try Task.checkCancellation()
-                guard let image = NSImage(data: data),
-                      let self,
+                guard let thumbnail, let self,
                       self.representedSongID == songID else { return }
+                // System media controls need a small cover, not a retained original bitmap.
+                let image = NSImage(cgImage: thumbnail,
+                    size: NSSize(width: thumbnail.width, height: thumbnail.height))
                 let artwork = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
                 self.nowPlayingInfo[MPMediaItemPropertyArtwork] = artwork
-                self.nowPlayingCenter.nowPlayingInfo = self.nowPlayingInfo
+                self.publishInfo()
             } catch {
                 // Artwork is optional; metadata and controls remain usable without it.
             }

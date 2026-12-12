@@ -65,6 +65,12 @@ private final class DesktopSearchStore {
                     limit: 60
                 )
             } else {
+                await model.library.refresh(including: [.albums, .artists, .podcasts, .history])
+                try Task.checkCancellation()
+                guard activeSearchID == searchID else { return }
+                await model.library.loadRemainingFavoriteSongs()
+                try Task.checkCancellation()
+                guard activeSearchID == searchID else { return }
                 loadedPayload = libraryPayload(
                     matching: keyword,
                     model: model

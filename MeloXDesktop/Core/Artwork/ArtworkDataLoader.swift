@@ -29,7 +29,7 @@ enum ArtworkDataLoader {
         return data
     }
 
-    nonisolated private static func optimizedURL(
+    nonisolated static func optimizedURL(
         _ url: URL,
         preferredPixelSize: Int
     ) -> URL {

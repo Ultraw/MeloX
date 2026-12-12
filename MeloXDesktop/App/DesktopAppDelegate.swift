@@ -3,12 +3,33 @@ import AppKit
 @MainActor
 final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
     let model = DesktopAppModel()
+    private var memoryPressureSource: DispatchSourceMemoryPressure?
 
-    #if DEBUG
     func applicationDidFinishLaunching(_ notification: Notification) {
+        URLCache.shared.memoryCapacity = 1 * 1_024 * 1_024
+        let source = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
+        source.setEventHandler {
+            MainActor.assumeIsolated { DesktopMemoryMaintenance.releaseArtwork() }
+        }
+        source.resume()
+        memoryPressureSource = source
+        if DesktopBackgroundPlaybackCheck.isEnabled {
+            Task { await DesktopBackgroundPlaybackCheck.run(model: model) }
+            return
+        }
+        #if DEBUG
         Task { await DesktopLibraryIntegrationCheck.run(model: model) }
+        #endif
     }
-    #endif
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        guard !hasVisibleWindows, let main = sender.windows.first(where: {
+            $0.identifier?.rawValue == "main"
+        }) else { return true }
+        if main.isMiniaturized { main.deminiaturize(nil) }
+        main.makeKeyAndOrderFront(nil)
+        return false
+    }
 
     func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
         let menu = NSMenu()

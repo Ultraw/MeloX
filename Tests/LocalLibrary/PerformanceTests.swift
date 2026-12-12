@@ -36,7 +36,7 @@ final class PerformanceTests: XCTestCase {
         let reopened = try await LocalLibraryDatabase.open(at: root.appending(path: "Library.store"))
         let reopenTime = Date().timeIntervalSince(reopenStart)
         let state = await reopened.snapshot()
-        XCTAssertEqual(state.tracks.count, 10_000)
+        XCTAssertEqual(state.tracks.map(\.playbackID), tracks.map(\.playbackID))
         print(String(format: "PERF 重开 + 读取 10,000 首: %.3fs", reopenTime))
 
         let ratingStart = Date()

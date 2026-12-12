@@ -66,18 +66,41 @@ final class CloudFavoriteTests: XCTestCase {
         XCTAssertEqual(LocalCloudSongMatcher.uniqueMatch(track, candidates: [song, song]), song)
         var alternate = song; alternate.id += 1
         XCTAssertNil(LocalCloudSongMatcher.uniqueMatch(track, candidates: [song, alternate]))
-        for change in 0..<4 {
+        for change in 0..<2 {
             var other = song
             switch change {
             case 0: other.title += " (Live)"
-            case 1: other.artists = ["翻唱歌手"]
-            case 2: other.album = "演唱会"
-            default: other.durationMS += 5000
+            default: other.artists = ["翻唱歌手"]
             }
             XCTAssertNil(LocalCloudSongMatcher.uniqueMatch(track, candidates: [other]))
         }
         var unknown = track; unknown.metadata.artist = nil
         XCTAssertNil(LocalCloudSongMatcher.uniqueMatch(unknown, candidates: [song]))
+    }
+    func testMatchingUsesArtistAndTitleWithoutAlbumOrDurationRequirements() {
+        let (_, track, song) = fixture()
+        var other = song
+        other.album = "另一张合辑"; other.durationMS += 5000
+        XCTAssertEqual(LocalCloudSongMatcher.uniqueMatch(track, candidates: [other]), other)
+        other.album = nil; other.durationMS = 0
+        var unknownDuration = track; unknownDuration.metadata.duration = 0
+        XCTAssertEqual(LocalCloudSongMatcher.uniqueMatch(unknownDuration, candidates: [other]), other)
+    }
+    func testAiJiuJianRenXinCloudFavoriteMatchesLocalCompilation() async throws {
+        var (state, track, song) = fixture()
+        track.metadata.title = "爱久见人心"; track.metadata.artist = "梁静茹"
+        track.metadata.album = "中国音乐电视"; track.metadata.duration = 296.573
+        song.title = track.title; song.artists = ["梁静茹"]
+        song.album = "爱久见人心"; song.durationMS = 295000
+        state.tracks = [track]
+        let remote = Remote(songs: [song], liked: [song.id])
+        let store = try await LocalLibraryStore.open(persistence: Memory(state))
+        let bridge = LocalCloudFavoriteBridge(store: store, remote: remote)
+        _ = try await bridge.refresh(force: true)
+        let after = await store.snapshot()
+        XCTAssertTrue(heart(after, track: track))
+        XCTAssertEqual(after.userContent.cloudSongs[track.id]?.song.id, song.id)
+        let writes = await remote.writes; XCTAssertEqual(writes, 0)
     }
     func testLegacyContentAndLinkSurviveDatabaseReopen() async throws {
         let (state, track, song) = fixture()

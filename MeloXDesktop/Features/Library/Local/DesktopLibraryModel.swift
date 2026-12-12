@@ -12,6 +12,39 @@ final class DesktopLibraryModel {
     private(set) var snapshot = LocalLibraryState()
     private(set) var busy = false
     private(set) var activity = ""
+    private(set) var refreshCompletionID = UUID()
+    private var failedRefresh: LocalLibraryRefreshReport.Scan?
+    var refreshReport: LocalLibraryRefreshReport {
+        var report = snapshot.userContent.refreshReport
+        if let failedRefresh { report.scan = failedRefresh }
+        if let cloud = cloudFavorites?.latestReport { report.cloud = cloud }
+        return report
+    }
+    @ObservationIgnored private var problemCache: ProblemCache?
+    @ObservationIgnored private var albumCountCache: (generation: Int, count: Int)?
+    private struct ProblemCache {
+        let generation: Int
+        let readOnlyReason: String?
+        let report: LocalLibraryRefreshReport
+        let statisticsIssue: String?
+        let problems: [LocalLibraryRefreshReport.Problem]
+    }
+    var refreshProblems: [LocalLibraryRefreshReport.Problem] {
+        let report = refreshReport
+        if let cached = problemCache, cached.generation == generation,
+           cached.readOnlyReason == snapshot.readOnlyReason, cached.report == report,
+           cached.statisticsIssue == statisticsIssue { return cached.problems }
+        let problems = report.problems(in: snapshot, statisticsIssue: statisticsIssue)
+        problemCache = ProblemCache(generation: generation, readOnlyReason: snapshot.readOnlyReason,
+                                    report: report, statisticsIssue: statisticsIssue, problems: problems)
+        return problems
+    }
+    var albumCount: Int {
+        if let cached = albumCountCache, cached.generation == generation { return cached.count }
+        let count = Set(snapshot.tracks.map { $0.displayTrack.albumID }).count
+        albumCountCache = (generation, count)
+        return count
+    }
     private(set) var now = Date()
     var error: String?
     var notice: String?
@@ -20,7 +53,34 @@ final class DesktopLibraryModel {
     private var scanner: LocalLibraryScanner?
     private var scanTask: Task<Void, Never>?
     private var isCloudLoggedIn: () -> Bool = { false }
+    @ObservationIgnored private var browsingVisible = true
+    @ObservationIgnored private var requestGeneration: UInt64 = 0
+    @ObservationIgnored private var feedbackSongID: Int?
     var isScanning: Bool { scanTask != nil }
+
+    init() {
+        if DesktopBackgroundPlaybackCheck.isEnabled {
+            DesktopBackgroundPlaybackCheck.libraryModels.add(self)
+        }
+    }
+
+    func setBrowsingVisible(_ visible: Bool) {
+        guard browsingVisible != visible else { return }
+        browsingVisible = visible
+        requestGeneration &+= 1
+        guard !visible else { return }
+        snapshot.tracks = []
+        generation = 0
+        albumCountCache = nil
+        problemCache = nil
+    }
+
+    func showFeedback(for songID: Int) {
+        guard feedbackSongID != songID else { return }
+        feedbackSongID = songID
+        requestGeneration &+= 1
+        generation = 0
+    }
 
     func load() async {
         loadState = .loading; loadFailure = nil
@@ -28,14 +88,27 @@ final class DesktopLibraryModel {
             (store, scanner) = try await LocalLibraryRuntime.shared.open()
             loadState = .ready
             await reload()
-            if snapshot.tracks.contains(where: { $0.metadataVersion == 0 }) { scan() }
+            if feedbackSongID == nil, snapshot.tracks.contains(where: { $0.metadataVersion == 0 }) { scan() }
         } catch { loadState = .failed; loadFailure = error.localizedDescription }
     }
     func reload() async {
-        guard let store else { return }
+        guard browsingVisible, let store else { return }
+        requestGeneration &+= 1
+        let request = requestGeneration
         statisticsIssue = await LocalLibraryRuntime.shared.statisticsIssue
-        let state = await store.snapshot()
-        if state.revision != snapshot.revision || snapshot.folders.isEmpty || state.readOnlyReason != snapshot.readOnlyReason { snapshot = state; generation += 1 }
+        guard browsingVisible, request == requestGeneration else { return }
+        let state: LocalLibraryState
+        if let feedbackSongID {
+            do { state = try await store.feedbackSnapshot(feedbackSongID) }
+            catch { return }
+        } else { state = await store.snapshot() }
+        guard browsingVisible, request == requestGeneration else {
+            if !browsingVisible { await store.releaseInactiveCatalog() }
+            return
+        }
+        if generation == 0 || state.revision != snapshot.revision || snapshot.folders.isEmpty || state.readOnlyReason != snapshot.readOnlyReason {
+            snapshot = state; generation += 1
+        }
         if Date().timeIntervalSince(now) >= 60 { now = Date() }
     }
     func addFolder(_ url: URL) async {
@@ -49,25 +122,38 @@ final class DesktopLibraryModel {
         } catch { self.error = error.localizedDescription }
     }
     func scan() {
-        guard !busy, let scanner else { return }
+        guard !busy, let scanner, let store else { return }
         busy = true
         activity = "正在检查音乐文件…"
         scanTask = Task {
-            defer { busy = false; activity = ""; scanTask = nil }
+            await store.beginFullCatalogJob()
+            defer {
+                busy = false; activity = ""; scanTask = nil; refreshCompletionID = UUID()
+                Task { await store.endFullCatalogJob() }
+            }
+            let before = await store.snapshot()
+            failedRefresh = nil
             do {
-                _ = try await scanner.scanAll { progress in
+                let reports = try await scanner.scanAll { progress in
                     await MainActor.run { self.activity = "已检查 \(progress.completed) / \(progress.total) 首" }
                     await self.reload()
                 }
-                try Task.checkCancellation()
                 await reload()
+                let report = LocalLibraryRefreshReport.summarize(reports, before: before, after: await store.snapshot())
+                try await store.saveScanReport(report)
+                if Task.isCancelled { return }
                 if isCloudLoggedIn(), let cloudFavorites {
                     activity = "正在匹配网易云收藏…"
-                    let synced = await cloudFavorites.sync(force: true)
-                    notice = synced ? "本地音乐与网易云收藏已刷新" : "本地音乐已刷新；网易云收藏匹配待重试"
+                    await cloudFavorites.sync(force: true)
                 }
-            } catch is CancellationError { }
-            catch { self.error = error.localizedDescription }
+            } catch is CancellationError {
+                let report = LocalLibraryRefreshReport.Scan(cancelled: true)
+                try? await store.saveScanReport(report)
+            } catch {
+                let report = LocalLibraryRefreshReport.Scan(issues: [.init(path: "本地曲库", message: error.localizedDescription)])
+                failedRefresh = report
+                try? await store.saveScanReport(report)
+            }
             await reload()
         }
     }

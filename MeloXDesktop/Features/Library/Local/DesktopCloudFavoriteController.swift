@@ -8,10 +8,12 @@ import Observation
     private let changed: () async -> Void
     private var lastAttempt = Date.distantPast
     private var lastAccount: LocalCloudAccount?
+    private var lastAttemptedAccount: LocalCloudAccount?
     private var idleWaiters: [CheckedContinuation<Void, Never>] = []
     private(set) var working = false
     private(set) var status = "网易云收藏待同步"
     private(set) var statusDetail = ""
+    private(set) var latestReport: LocalLibraryRefreshReport.Cloud?
     init(store: LocalLibraryStore, remote: any LocalCloudFavoriteRemote, changed: @escaping () async -> Void) {
         self.store = store; self.remote = remote; self.changed = changed
         bridge = .init(store: store, remote: remote)
@@ -27,10 +29,18 @@ import Observation
         defer { finishWork() }
         let account = await remote.account()
         let expired = Date().timeIntervalSince(lastAttempt) >= 60
-        guard force || remoteChanged || expired || account != lastAccount else { return lastAccount != nil }
+        guard force || remoteChanged || expired || account != lastAttemptedAccount else { return lastAccount != nil }
+        await store.beginFullCatalogJob()
+        defer { Task { await store.endFullCatalogJob() } }
         lastAttempt = Date()
+        lastAttemptedAccount = account
         do {
+            let before = LocalLibraryRefreshReport.CloudCounts(await store.snapshot())
             let snapshot = try await bridge.refresh(force: force || expired || account != lastAccount)
+            let after = LocalLibraryRefreshReport.CloudCounts(await store.snapshot())
+            let report = LocalLibraryRefreshReport.cloudSummary(snapshot, before: before, after: after)
+            latestReport = report
+            try await store.saveCloudReport(report)
             lastAccount = snapshot.account
             status = "网易云收藏已同步"; statusDetail = "已关联曲目与当前账号的“我喜欢的音乐”一致；未关联曲目保留本地状态。"
             await changed()
@@ -40,6 +50,11 @@ import Observation
             lastAccount = nil
             status = account == nil ? "登录后同步网易云收藏" : "网易云收藏同步待重试"
             statusDetail = error.localizedDescription
+            let report = LocalLibraryRefreshReport.Cloud(completed: false, note: account == nil ? "未登录网易云，收藏仅保存在本地。" : nil,
+                issues: account == nil ? [] : [.init(path: "网易云收藏", message: error.localizedDescription)])
+            latestReport = report
+            try? await store.saveCloudReport(report)
+            await changed()
             return false
         }
     }
@@ -56,8 +71,10 @@ import Observation
         working = true
         defer { finishWork() }
         guard let account = await remote.account() else { return }
+        await store.beginFullCatalogJob()
+        defer { Task { await store.endFullCatalogJob() } }
         var skipped = false
-        var failures: [String] = []
+        var failures: [LocalLibraryIssue] = []
         for track in tracks {
             do {
                 let state = await store.snapshot()
@@ -74,16 +91,22 @@ import Observation
                 let latest = await store.snapshot()
                 guard latest.userContent.localFavoriteChoices[track.id] == enabled else { continue }
                 try await bridge.set(song, for: track, enabled: enabled, account: account)
-            } catch { failures.append(error.localizedDescription) }
+            } catch { failures.append(.init(path: [track.title, track.artist].compactMap { $0 }.joined(separator: " · "), message: error.localizedDescription)) }
         }
         if skipped || !failures.isEmpty {
             status = "本地收藏已保存"
-            statusDetail = failures.isEmpty ? "没有确定匹配的曲目仅保存在本地，无需关联。" : "网易云暂未同步，本地收藏保留：" + failures.joined(separator: "；")
+            statusDetail = failures.isEmpty ? "没有确定匹配的曲目仅保存在本地，无需关联。" : "网易云暂未同步，本地收藏保留：" + failures.map { "\($0.path)：\($0.message)" }.joined(separator: "；")
         } else {
             lastAccount = account
             status = "网易云收藏已同步"
             statusDetail = "已匹配曲目已同步；无匹配的曲目只保存在本地。"
         }
+        var report = latestReport ?? .init(completed: false)
+        report.date = Date()
+        report.issues = failures
+        report.note = skipped ? "没有确定匹配的曲目仅保存在本地，无需手动关联。" : nil
+        latestReport = report
+        try? await store.saveCloudReport(report)
         await changed()
     }
     func hint(for track: LocalTrack, state: LocalLibraryState) -> String {

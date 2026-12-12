@@ -1,100 +1,67 @@
 import SwiftUI
 import ImageIO
 
-// Disambiguates the State property wrapper from the new SDK macro when using CLT.
 typealias LocalMusicViewState<Value> = SwiftUI.State<Value>
 
-/// file:// artwork is decoded off the main actor. URLSession/AsyncImage cannot load these files.
+/// Wall cells provide a width, avoiding per-cover geometry and provisional decodes.
 struct LocalMusicArtworkView: View {
     let url: URL?
     var circular = false
-    @LocalMusicViewState private var image: CGImage?
-    @LocalMusicViewState private var pixelSize = 128
+    var pointSize: CGFloat?
+    @State private var loaded: Loaded?
+    @State private var measuredPixels = 128
     @Environment(\.displayScale) private var displayScale
-    private var requestKey: String { (url?.path ?? "") + ":" + String(pixelSize) }
+    private struct Loaded {
+        let url: URL
+        let pixels: Int
+        let image: CGImage
+    }
+    private var pixels: Int {
+        pointSize.map { LocalLibraryImageCache.pixelSize(for: Double($0), scale: Double(displayScale)) } ?? measuredPixels
+    }
+    private var requestKey: String { (url?.path ?? "") + ":" + String(pixels) }
 
     var body: some View {
         ZStack {
             Color.secondary.opacity(0.09)
-            if let image {
-                Image(decorative: image, scale: 1)
-                    .resizable()
-                    .scaledToFill()
+            if let loaded, loaded.url == url {
+                Image(decorative: loaded.image, scale: 1).resizable().scaledToFill()
             } else {
                 Image(systemName: circular ? "person.fill" : "music.note")
-                    .font(.system(size: 34, weight: .light))
-                    .foregroundStyle(.secondary.opacity(0.5))
+                    .font(.system(size: 34, weight: .light)).foregroundStyle(.secondary.opacity(0.5))
             }
         }
-        .aspectRatio(1, contentMode: .fit)
-        .clipped()
+        .aspectRatio(1, contentMode: .fit).clipped()
         .clipShape(.rect(cornerRadius: circular ? 10_000 : 9))
         .background {
-            GeometryReader { geometry in
-                Color.clear.onAppear { updateSize(geometry.size.width) }
-                    .onChange(of: geometry.size.width) { _, width in updateSize(width) }
+            if pointSize == nil {
+                GeometryReader { geometry in
+                    Color.clear.onAppear { measure(geometry.size.width) }
+                        .onChange(of: geometry.size.width) { _, width in measure(width) }
+                }
             }
         }
         .task(id: requestKey) {
-            image = nil
-            guard let url else { return }
-            let decoded = await LocalMusicImageCache.shared.image(for: url, pixels: pixelSize)
-            guard !Task.isCancelled else { return }
-            image = decoded
+            guard let url else { loaded = nil; return }
+            let target = pixels
+            if let loaded, loaded.url == url {
+                if loaded.pixels >= target { return }
+                // Keep the existing cover during rapid keyboard/slider changes.
+                do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+            }
+            let image = await LocalLibraryImageCache.shared.image(for: url, pixels: target)
+            guard !Task.isCancelled, let image else { return }
+            var transaction = Transaction(); transaction.disablesAnimations = true
+            withTransaction(transaction) {
+                loaded = Loaded(url: url, pixels: max(target, max(image.width, image.height)), image: image)
+            }
         }
+        // Lazy containers retain cell state after it leaves the viewport.
+        // The bounded shared cache is the only owner of reusable offscreen covers.
+        .onDisappear { loaded = nil }
     }
-    private func updateSize(_ width: CGFloat) {
-        let target = Int((width * displayScale).rounded(.up))
-        pixelSize = [128, 256, 512, 800].first { $0 >= target } ?? 800
-    }
-
-}
-
-/// NSCache is thread-safe. A bounded operation queue keeps image decompression
-/// off the main actor without serializing every visible cover behind one actor.
-nonisolated private final class LocalMusicImageCache: @unchecked Sendable {
-    static let shared = LocalMusicImageCache()
-    private let cache: NSCache<NSString, CGImage> = {
-        let cache = NSCache<NSString, CGImage>()
-        cache.totalCostLimit = 96 * 1024 * 1024
-        return cache
-    }()
-    private let decoders: OperationQueue = {
-        let queue = OperationQueue()
-        queue.maxConcurrentOperationCount = 4
-        queue.qualityOfService = .userInitiated
-        return queue
-    }()
-    func image(for url: URL, pixels: Int) async -> CGImage? {
-        let cancelled = DecodeCancellation()
-        return await withTaskCancellationHandler {
-            await withCheckedContinuation { continuation in
-            decoders.addOperation { [self] in
-                guard !cancelled.value else { continuation.resume(returning: nil); return }
-                let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
-                let size = (attributes?[.size] as? NSNumber)?.int64Value ?? 0
-                let modified = (attributes?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
-                let key = "\(url.path):\(pixels):\(size):\(modified)" as NSString
-                if let cached = cache.object(forKey: key) { continuation.resume(returning: cached); return }
-                let image: CGImage? = autoreleasepool {
-                    guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
-                    return CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                        kCGImageSourceCreateThumbnailFromImageAlways: true,
-                        kCGImageSourceThumbnailMaxPixelSize: pixels,
-                        kCGImageSourceCreateThumbnailWithTransform: true,
-                        kCGImageSourceShouldCacheImmediately: true
-                    ] as CFDictionary)
-                }
-                if let image { cache.setObject(image, forKey: key as NSString, cost: image.bytesPerRow * image.height) }
-                continuation.resume(returning: image)
-            }
-            }
-        } onCancel: { cancelled.cancel() }
-    }
-    private final class DecodeCancellation: @unchecked Sendable {
-        private let lock = NSLock()
-        private var cancelled = false
-        var value: Bool { lock.lock(); defer { lock.unlock() }; return cancelled }
-        func cancel() { lock.lock(); cancelled = true; lock.unlock() }
+    private func measure(_ width: CGFloat) {
+        let target = LocalLibraryImageCache.pixelSize(for: Double(width), scale: Double(displayScale))
+        if target != measuredPixels { measuredPixels = target }
     }
 }

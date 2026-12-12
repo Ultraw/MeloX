@@ -54,13 +54,21 @@ nonisolated struct SmartPlaylistRule: Codable, Equatable, Identifiable, Sendable
         if field == .rating { return number <= 5 && (operation != .between || upperBound <= 5) }
         return true
     }
-    func matches(_ track: LocalTrack, now: Date) -> Bool {
+    func matches(_ track: LocalTrack, now: Date, rating: Double? = nil) -> Bool {
         guard isValid else { return false }
         switch field {
         case .genre: return matchesText(track.genre)
         case .format: return matchesText(track.format)
         case .year: return matchesNumber(track.year)
-        case .rating: return matchesNumber(track.rating)
+        case .rating:
+            let score = rating ?? Double(track.rating)
+            switch operation {
+            case .equals: return score == Double(number)
+            case .atLeast: return score >= Double(number)
+            case .atMost: return score <= Double(number)
+            case .between: return (Double(number)...Double(upperBound)).contains(score)
+            default: return false
+            }
         case .playCount: return matchesNumber(track.playCount)
         case .dateAdded: return matchesDate(track.dateAdded, now: now)
         case .lastPlayedAt: return matchesDate(track.lastPlayedAt, now: now)
@@ -101,8 +109,8 @@ nonisolated struct LocalSmartPlaylist: Codable, Identifiable, Equatable, Sendabl
     var version = 1
     var modifiedAt = Date()
     var isValid: Bool { version == 1 && !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !rules.isEmpty && rules.allSatisfy(\.isValid) }
-    func matches(_ track: LocalTrack, now: Date) -> Bool {
+    func matches(_ track: LocalTrack, now: Date, rating: Double? = nil) -> Bool {
         guard isValid else { return false }
-        return match == .all ? rules.allSatisfy { $0.matches(track, now: now) } : rules.contains { $0.matches(track, now: now) }
+        return match == .all ? rules.allSatisfy { $0.matches(track, now: now, rating: rating) } : rules.contains { $0.matches(track, now: now, rating: rating) }
     }
 }

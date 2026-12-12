@@ -67,7 +67,11 @@ final class DesktopAppModel {
         screenAwakeCoordinator = ScreenAwakeCoordinator()
         home = DesktopHomeStore(api: api, settings: settings)
 
-        if !settings.hasCompletedOnboarding {
+        if DesktopBackgroundPlaybackCheck.isEnabled {
+            ui.selection = .localMusic
+        }
+        ensureSelectedSectionIsEnabled()
+        if !settings.hasCompletedOnboarding && !DesktopBackgroundPlaybackCheck.isEnabled {
             ui.sheet = .onboarding
         }
     }
@@ -75,20 +79,25 @@ final class DesktopAppModel {
     func bootstrap() async {
         guard !hasBootstrapped else { return }
         hasBootstrapped = true
+        if DesktopBackgroundPlaybackCheck.isEnabled && !DesktopBackgroundPlaybackCheck.runsRealMeasurement { return }
+        defer {
+            if DesktopBackgroundPlaybackCheck.runsRealMeasurement {
+                DesktopBackgroundPlaybackCheck.completedRealBootstrap = true
+            }
+        }
 
         await player.restore()
-        async let homeLoad: Void = home.load()
+        // HomeView loads recommendations when visited; local playback does not need them.
         async let notificationLoad: Void = lyricsNotifications
             .refreshAuthorizationStatus()
         if library.isLoggedIn {
-            async let libraryLoad: Void = library.refresh()
-            async let cloudLoad: Void = refreshCloudIfEnabled()
+            async let libraryLoad: Void = library.refresh(including: [])
             async let roomLoad: Void = listenTogether
                 .accountDidChange(hasCredentials: true)
-            _ = await (libraryLoad, cloudLoad, roomLoad)
+            _ = await (libraryLoad, roomLoad)
             await startHeartModeOnLaunchIfNeeded()
         }
-        _ = await (homeLoad, notificationLoad)
+        await notificationLoad
     }
 
     func refreshAll() async {
@@ -100,7 +109,11 @@ final class DesktopAppModel {
 
     func accountCookieDidChange() async {
         async let homeLoad: Void = home.load(force: true)
-        await library.refresh(force: true)
+        if ui.selection == .localMusic && ui.path.isEmpty {
+            await library.refresh(force: true, including: [])
+        } else {
+            await library.refresh(force: true)
+        }
         await refreshCloudIfEnabled(force: true)
         await listenTogether.accountDidChange(
             hasCredentials: library.isLoggedIn

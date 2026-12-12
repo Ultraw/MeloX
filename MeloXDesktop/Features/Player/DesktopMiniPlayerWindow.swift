@@ -18,6 +18,11 @@ struct DesktopMiniPlayerWindow: View {
     @AppStorage("desktop.miniPlayer.showsLargeArtwork")
     private var showsLargeArtwork = false
     @State private var isHovered = false
+    @State private var compactToolsVisible = false
+    @State private var resizeAnchor: UnitPoint = .top
+    @State private var compactWakeHovered = false
+    @State private var compactToolbarHovered = false
+    @State private var compactHideTask: Task<Void, Never>?
     @State private var expandedPanel: DesktopInspector?
     @State private var isVolumePresented = false
     @State private var isVolumeSliderHovered = false
@@ -61,6 +66,7 @@ struct DesktopMiniPlayerWindow: View {
             }
         }
         .frame(width: 320)
+        .modifier(DesktopMiniPlayerResizeAnchor(anchor: resizeAnchor))
         .background {
             if showsLargeArtwork, expandedPanel != nil {
                 ZStack {
@@ -94,6 +100,7 @@ struct DesktopMiniPlayerWindow: View {
                 .allowsHitTesting(false)
         }
         .onHover { hovering in
+            guard showsLargeArtwork else { return }
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
                 isHovered = hovering
             }
@@ -136,6 +143,17 @@ struct DesktopMiniPlayerWindow: View {
             )
             .frame(width: 320, height: 51)
             .offset(y: -5)
+        }
+        // The existing metadata inset plus 32 pt leaves a clear gap below
+        // the toolbar's 8 pt top inset and 36 pt buttons.
+        .padding(.top, compactToolsVisible ? 32 : 0)
+        .overlay(alignment: .top) {
+            if compactToolsVisible {
+                miniToolbar
+                    .onHover { updateCompactHover($0, toolbar: true) }
+                    .transition(.opacity)
+                    .zIndex(1)
+            }
         }
     }
 
@@ -208,9 +226,12 @@ struct DesktopMiniPlayerWindow: View {
             .mask {
                 LinearGradient(
                     stops: [
-                        .init(color: .clear, location: 0.12),
-                        .init(color: .black.opacity(0.24), location: 0.24),
-                        .init(color: .black, location: 0.42),
+                        .init(color: .clear, location: 0),
+                        // Keep the cover sharp just above the title, then
+                        // increase blur down to the progress bar.
+                        .init(color: .clear, location: 0.48),
+                        .init(color: .black, location: 0.72),
+                        .init(color: .black, location: 1),
                     ],
                     startPoint: .top,
                     endPoint: .bottom
@@ -235,56 +256,86 @@ struct DesktopMiniPlayerWindow: View {
         }
     }
 
-    @ViewBuilder
     private var miniTopRegion: some View {
-        ZStack {
-            if isHovered {
-                miniToolbar
-                    .transition(.opacity)
-            } else {
-                miniMetadata
-                    .transition(.opacity)
+        miniMetadata
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .onDisappear {
+                compactHideTask?.cancel()
+                compactToolsVisible = false
+                compactWakeHovered = false
+                compactToolbarHovered = false
+            }
+    }
+
+    private func updateCompactHover(_ hovering: Bool, toolbar: Bool = false) {
+        if toolbar { compactToolbarHovered = hovering }
+        else { compactWakeHovered = hovering }
+        compactHideTask?.cancel()
+        if compactWakeHovered || compactToolbarHovered {
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
+                resizeAnchor = .bottom
+                compactToolsVisible = true
+            }
+        } else {
+            // Let the pointer move from the wake area into the overlay without flicker.
+            compactHideTask = Task { @MainActor in
+                do { try await Task.sleep(for: .milliseconds(160)) } catch { return }
+                guard !compactWakeHovered, !compactToolbarHovered else { return }
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
+                    resizeAnchor = .bottom
+                    compactToolsVisible = false
+                }
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .contentShape(.rect)
     }
 
     @ViewBuilder
     private var miniMetadata: some View {
         if model.player.currentSong != nil {
-            HStack(spacing: 11) {
-                DesktopArtworkView(
-                    url: model.player.currentSong?.album?.artworkURL,
-                    cornerRadius: 6
-                )
-                .frame(width: 42, height: 42)
+            HStack(alignment: .bottom, spacing: 11) {
+                HStack(alignment: .bottom, spacing: 11) {
+                    DesktopArtworkView(
+                        url: model.player.currentSong?.album?.artworkURL,
+                        cornerRadius: 6
+                    )
+                    .frame(width: 42, height: 42)
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(model.player.currentSong?.name ?? L10n.string("ui.desktop.player.not_playing"))
-                        .font(.system(size: 16, weight: .semibold))
-                        .lineLimit(1)
-                    Text(
-                        [
-                            model.player.currentSong?.artistText,
-                            model.player.currentSong?.album?.name,
-                        ]
-                        .compactMap { $0 }
-                        .joined(
-                            separator: L10n.string(
-                                "ui.common.title_detail_separator"
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(model.player.currentSong?.name ?? L10n.string("ui.desktop.player.not_playing"))
+                            .font(.system(size: 16, weight: .semibold))
+                            .lineLimit(1)
+                        Text(
+                            [
+                                model.player.currentSong?.artistText,
+                                model.player.currentSong?.album?.name,
+                            ]
+                            .compactMap { $0 }
+                            .joined(
+                                separator: L10n.string(
+                                    "ui.common.title_detail_separator"
+                                )
                             )
                         )
-                    )
-                    .font(.system(size: 13))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                        .font(.system(size: 13))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                Spacer(minLength: 0)
+                .overlay(alignment: .leading) {
+                    // Artwork and the start of the title: the green wake area.
+                    Color.clear
+                        .frame(width: 108)
+                        .contentShape(.rect)
+                        .gesture(WindowDragGesture())
+                        .onHover { updateCompactHover($0) }
+                }
+                if let song = model.player.currentSong {
+                    DesktopPlayerLocalSongFeedback(song: song)
+                }
             }
             .padding(.horizontal, 15)
             .padding(.top, 8)
-            .gesture(WindowDragGesture())
             .accessibilityHint("ui.desktop.mini_player.drag_hint")
         } else {
             Image(systemName: "apple.logo")
@@ -506,44 +557,14 @@ struct DesktopMiniPlayerWindow: View {
             .gesture(WindowDragGesture())
 
             HStack(spacing: 8) {
-                largeArtworkFavoriteButton
-
+                if let song = model.player.currentSong {
+                    DesktopPlayerLocalSongFeedback(song: song, controlHeight: 26)
+                }
                 largeArtworkMoreMenu
             }
             .foregroundStyle(.white)
         }
         .padding(.horizontal, 16)
-    }
-
-    private var largeArtworkFavoriteButton: some View {
-        largeArtworkFavoriteButtonContent
-            .background(.white.opacity(0.20), in: .circle)
-    }
-
-    private var largeArtworkFavoriteButtonContent: some View {
-        Button {
-            guard let song = model.player.currentSong else { return }
-            model.library.toggle(song: song)
-        } label: {
-            Image(
-                systemName: model.player.currentSong.map {
-                    model.library.contains(song: $0)
-                } == true ? "star.fill" : "star"
-            )
-            .font(.system(size: 14, weight: .semibold))
-            .foregroundStyle(.white)
-            .frame(width: 26, height: 26)
-            .contentShape(.circle)
-        }
-        .buttonStyle(.plain)
-        .disabled((model.player.currentSong?.id ?? 0) <= 0)
-        .help(
-            model.player.currentSong.map {
-                model.library.contains(song: $0)
-            } == true
-                ? L10n.string("ui.song.unlike")
-                : L10n.string("ui.song.like")
-        )
     }
 
     private var largeArtworkMoreMenu: some View {
@@ -625,6 +646,7 @@ struct DesktopMiniPlayerWindow: View {
                 : L10n.string("ui.desktop.mini_player.show_large_artwork"),
             systemImage: showsLargeArtwork ? "photo.fill" : "photo"
         ) {
+            resizeAnchor = .top
             expandedPanel = nil
             showsLargeArtwork.toggle()
         }
@@ -717,6 +739,7 @@ struct DesktopMiniPlayerWindow: View {
         let isSelected = expandedPanel == destination
 
         return Button {
+            resizeAnchor = .top
             expandedPanel = isSelected ? nil : destination
         } label: {
             Image(systemName: systemImage)
@@ -798,5 +821,14 @@ private struct DesktopMiniPlayerProgress: View {
         guard time.isFinite else { return "0:00" }
         let seconds = max(Int(time), 0)
         return String(format: "%d:%02d", seconds / 60, seconds % 60)
+    }
+}
+
+/// Keep the existing player content still while the hover toolbar grows upward.
+private struct DesktopMiniPlayerResizeAnchor: ViewModifier {
+    let anchor: UnitPoint
+    @ViewBuilder func body(content: Content) -> some View {
+        if #available(macOS 26.0, *) { content.windowResizeAnchor(anchor) }
+        else { content }
     }
 }

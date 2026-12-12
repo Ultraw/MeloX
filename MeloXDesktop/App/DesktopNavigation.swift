@@ -134,8 +134,40 @@ enum DesktopSheet: Identifiable {
 @MainActor
 @Observable
 final class DesktopUIState {
+    var isMainWindowContentVisible = true
+    @ObservationIgnored private var localLibrarySessions: [String: DesktopLocalLibraryView.Session] = [:]
+
+    func setLibraryBrowsingVisible(_ visible: Bool) {
+        for session in localLibrarySessions.values {
+            session.model.setBrowsingVisible(visible)
+        }
+    }
+
+    func localLibrarySession(albumID: Int?, artistID: Int?) -> DesktopLocalLibraryView.Session {
+        let key = "\(albumID.map(String.init) ?? "all"):\(artistID.map(String.init) ?? "all")"
+        if let session = localLibrarySessions[key] { return session }
+        // Browsing many album routes must not accumulate a model per album forever.
+        if localLibrarySessions.count >= 8 {
+            localLibrarySessions = localLibrarySessions.filter {
+                $0.key == "all:all" || $0.value.model.busy
+            }
+        }
+        let session = DesktopLocalLibraryView.Session()
+        session.model.setBrowsingVisible(isMainWindowContentVisible)
+        localLibrarySessions[key] = session
+        return session
+    }
+    private static let lastSectionKey = "desktop.lastSection"
     var selection: DesktopSection = .home {
-        didSet { path.removeAll() }
+        didSet {
+            guard oldValue != selection else { return }
+            path.removeAll()
+            UserDefaults.standard.set(selection.rawValue, forKey: Self.lastSectionKey)
+        }
+    }
+    init() {
+        if let raw = UserDefaults.standard.string(forKey: Self.lastSectionKey),
+           let saved = DesktopSection(rawValue: raw) { selection = saved }
     }
     var path: [DesktopRoute] = []
     var inspector: DesktopInspector?

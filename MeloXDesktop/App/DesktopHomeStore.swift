@@ -24,10 +24,19 @@ final class DesktopHomeStore {
 
     @ObservationIgnored
     private var hasLoaded = false
+    private var generation = 0
 
     init(api: NeteaseAPI, settings: AppSettings) {
         self.api = api
         self.settings = settings
+    }
+
+    func releaseTransientData() {
+        generation += 1
+        hasLoaded = false
+        recommendedPlaylists = []; newAlbums = []; toplists = []; topArtists = []
+        newSongs = []; podcastPrograms = []; featuredPodcasts = []; podcastCategories = []
+        privateRadarPlaylist = nil; warningMessage = nil; phase = .loaded
     }
 
     func load(force: Bool = false) async {
@@ -40,6 +49,7 @@ final class DesktopHomeStore {
     ) async {
         guard force || !hasLoaded else { return }
         hasLoaded = true
+        let generation = self.generation
         phase = .loading
         warningMessage = nil
 
@@ -85,6 +95,8 @@ final class DesktopHomeStore {
             categoriesResult,
             homePageResult
         )
+
+        guard generation == self.generation else { return }
 
         recommendedPlaylists = results.0.value ?? recommendedPlaylists
         newAlbums = results.1.value ?? newAlbums

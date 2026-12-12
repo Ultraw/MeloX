@@ -67,7 +67,7 @@ private struct DesktopLaunchExperienceModifier: ViewModifier {
     }
 
     private func inspectClipboardIfNeeded() {
-        guard !hasInspectedClipboard,
+        guard !DesktopBackgroundPlaybackCheck.isEnabled, !hasInspectedClipboard,
               scenePhase == .active else {
             return
         }
@@ -92,7 +92,7 @@ private struct DesktopLaunchExperienceModifier: ViewModifier {
     }
 
     private func checkForUpdatesIfNeeded() async {
-        guard !hasCheckedForUpdates,
+        guard !DesktopBackgroundPlaybackCheck.isEnabled, !hasCheckedForUpdates,
               model.settings.checksUpdatesOnLaunch else {
             return
         }

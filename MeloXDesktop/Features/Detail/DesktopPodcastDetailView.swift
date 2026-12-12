@@ -163,7 +163,11 @@ struct DesktopPodcastDetailView: View {
 
         do {
             if reset {
-                podcast = try await model.api.podcast(id: podcastID)
+                async let favorites: Void = model.library.refresh(including: [.podcasts])
+                let loaded = try await model.api.podcast(id: podcastID)
+                await favorites
+                try Task.checkCancellation()
+                podcast = loaded
             }
 
             let requestedOffset = reset ? 0 : nextProgramOffset

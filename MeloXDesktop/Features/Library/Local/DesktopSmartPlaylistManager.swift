@@ -21,7 +21,7 @@ struct DesktopSmartPlaylistManager: View {
     private var selectedID: Binding<UUID?> {
         Binding(get: { isNew ? nil : draft.id }, set: { if let id = $0, id != draft.id { navigate(.select(id)) } })
     }
-    private var matchCount: Int { model.snapshot.tracks.filter { draft.matches($0, now: model.now) }.count }
+    private var matchCount: Int { model.snapshot.tracks.filter { draft.matches($0, now: model.now, rating: model.snapshot.rating(for: $0)) }.count }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {

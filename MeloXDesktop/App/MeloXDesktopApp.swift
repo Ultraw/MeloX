@@ -17,7 +17,7 @@ struct MeloXDesktopApp: App {
 
     var body: some Scene {
         Window("MeloX", id: "main") {
-            DesktopRootView()
+            DesktopMainWindowContent()
                 .environment(model)
                 .environment(model.screenAwakeCoordinator)
                 .environment(\.locale, model.settings.appLanguage.locale)
@@ -32,7 +32,8 @@ struct MeloXDesktopApp: App {
         .windowStyle(.titleBar)
         .windowToolbarStyle(.unified(showsTitle: false))
         .windowToolbarLabelStyle(fixed: .iconOnly)
-        .defaultSize(width: 1_272, height: 600)
+        .defaultSize(width: 1_272,
+                     height: 600)
         .commands {
             DesktopCommands(model: model)
         }

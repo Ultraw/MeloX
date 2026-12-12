@@ -165,7 +165,10 @@ struct DesktopArtistDetailView: View {
         isLoading = true
         errorMessage = nil
         do {
+            async let favorites: Void = model.library.refresh(including: [.artists])
             let detail = try await model.api.artist(id: artistID)
+            await favorites
+            try Task.checkCancellation()
             artist = detail.0
             songs = detail.1
             albums = detail.2

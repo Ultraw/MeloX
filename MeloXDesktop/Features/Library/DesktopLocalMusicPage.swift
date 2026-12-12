@@ -7,7 +7,7 @@ struct DesktopLocalMusicPage: View {
     var artistID: Int? = nil
 
     var body: some View {
-        DesktopLocalLibraryView(nowPlayingID: model.player.currentSong?.id, initialAlbumID: albumID, initialArtistID: artistID,
+        DesktopLocalLibraryView(session: model.ui.localLibrarySession(albumID: albumID, artistID: artistID), nowPlayingID: model.player.currentSong?.id, initialAlbumID: albumID, initialArtistID: artistID,
                               onImportLyrics: { url, id in
             try await LocalMusicLibrary.shared.importLyrics(url, for: id)
             guard let song = model.player.currentSong, song.id == id else { return }

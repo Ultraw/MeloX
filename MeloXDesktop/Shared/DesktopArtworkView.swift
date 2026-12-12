@@ -8,28 +8,11 @@ struct DesktopArtworkView: View {
     var body: some View {
         GeometryReader { proxy in
             if url?.isFileURL == true {
-                LocalMusicArtworkView(url: url)
+                LocalMusicArtworkView(url: url, pointSize: proxy.size.width)
                     .frame(width: proxy.size.width, height: proxy.size.height)
             } else {
-                AsyncImage(url: url) { phase in
-                    switch phase {
-                    case .empty:
-                        placeholder(systemImage: "music.note")
-                    case .success(let image):
-                        image
-                            .resizable()
-                            .aspectRatio(contentMode: contentMode)
-                    case .failure:
-                        Image("MeloXLogo")
-                            .resizable()
-                            .scaledToFit()
-                            .padding(18)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .background(.quaternary.opacity(0.35))
-                    @unknown default:
-                        EmptyView()
-                    }
-                }
+                DesktopRemoteArtworkView(url: url,
+                    pointSize: max(proxy.size.width, proxy.size.height), contentMode: contentMode)
                 .frame(width: proxy.size.width, height: proxy.size.height)
             }
         }

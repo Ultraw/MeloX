@@ -40,10 +40,16 @@ nonisolated struct LocalLibraryUserContent: Codable, Equatable, Sendable {
     // A matching cloud acknowledgement releases the override for normal sync.
     var localFavoriteChoices: [UUID: Bool] = [:]
 
+    // Fractional remainder supplements the existing integer database column.
+    var halfRatedSongs: Set<UUID> = []
+    var refreshReport = LocalLibraryRefreshReport()
+
     init() {}
-    private enum CodingKeys: String, CodingKey { case favorites, playlists, removals, pendingTrash, cloudSongs, localFavoriteChoices }
+    private enum CodingKeys: String, CodingKey { case favorites, playlists, removals, pendingTrash, cloudSongs, localFavoriteChoices, halfRatedSongs, refreshReport }
     init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
+        refreshReport = try values.decodeIfPresent(LocalLibraryRefreshReport.self, forKey: .refreshReport) ?? .init()
+        halfRatedSongs = try values.decodeIfPresent(Set<UUID>.self, forKey: .halfRatedSongs) ?? []
         favorites = try values.decodeIfPresent(Set<LocalLibraryFavorite>.self, forKey: .favorites) ?? []
         playlists = try values.decodeIfPresent([LocalPlaylist].self, forKey: .playlists) ?? []
         removals = try values.decodeIfPresent([LocalLibraryRemoval].self, forKey: .removals) ?? []

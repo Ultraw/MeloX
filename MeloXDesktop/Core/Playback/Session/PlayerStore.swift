@@ -148,6 +148,7 @@ final class PlayerStore {
 
     @ObservationIgnored
     private let nowPlayingSession: NowPlayingSession
+    var systemArtworkSongID: Int? { nowPlayingSession.artworkSongID }
 
     @ObservationIgnored
     private let lyricsLiveActivityController:
@@ -710,7 +711,7 @@ final class PlayerStore {
 
     func seek(to seconds: TimeInterval) {
         let clamped = clampedPlaybackPosition(seconds)
-        localStatistics.resetClock(position: clamped, at: Date())
+        localStatistics.resetClock(position: clamped, at: Date(), seeking: true)
         cancelAutoMixPreparation()
         progress = clamped
         reanchorPlaybackTimeline(to: clamped, rate: 0)
@@ -1058,7 +1059,7 @@ final class PlayerStore {
         duration = TimeInterval(song.durationMS) / 1_000
         let playbackStartPosition = clampedPlaybackPosition(startAt)
         progress = playbackStartPosition
-        localStatistics.begin(Int64(song.id), duration: duration, position: playbackStartPosition, at: Date())
+        localStatistics.begin(song.isPodcastProgram ? 0 : Int64(song.id), duration: duration, position: playbackStartPosition, at: Date())
         reanchorPlaybackTimeline(
             to: playbackStartPosition,
             rate: 0
@@ -1123,21 +1124,31 @@ final class PlayerStore {
             isResolvingSource = false
             isLoading = false
             isPlaying = false
-            playbackIssue = PlaybackIssue(song: song, error: error)
+            reportPlaybackFailure(song: song, error: error)
             updateNowPlayingState()
             persistSnapshot()
         }
     }
 
     private func handlePlaybackEnded() async {
-        recordCurrentPlayback(completed: true)
+        recordCurrentPlayback(completed: true, naturallyEnded: true)
         if repeatMode == .one {
             hasRecordedCurrentStart = false
             seek(to: 0)
+            if let currentSong {
+                localStatistics.begin(currentSong.isPodcastProgram ? 0 : Int64(currentSong.id), duration: duration, position: 0, at: Date())
+            }
             engine.play()
             return
         }
         await moveToNext(recordingCurrentPlayback: false)
+    }
+
+    private func reportPlaybackFailure(song: Song, error: Error) {
+        let issue = PlaybackIssue(song: song, error: error)
+        playbackIssue = issue
+        let date = Date()
+        Task { await LocalLibraryRuntime.shared.recordPlaybackFailure(song.id, message: issue.message, at: date) }
     }
 
     private func handleEngineFailure(_ error: Error) async {
@@ -1157,7 +1168,7 @@ final class PlayerStore {
         }
 
         if let song = currentSong {
-            playbackIssue = PlaybackIssue(song: song, error: error)
+            reportPlaybackFailure(song: song, error: error)
         }
         isLoading = false
         isPlaying = false
@@ -1209,6 +1220,10 @@ final class PlayerStore {
                 self.currentLoadShouldAutoplay = true
                 self.playbackIssue = nil
                 self.recordCurrentPlaybackStartIfNeeded()
+                if let id = self.currentSong?.id {
+                    let date = Date()
+                    Task { await LocalLibraryRuntime.shared.recordPlaybackFailure(id, message: nil, at: date) }
+                }
                 self.scheduleBeatAnalysisIfNeeded()
                 self.prepareAutoMixIfNeeded()
             }
@@ -1220,6 +1235,7 @@ final class PlayerStore {
         engine.onDurationChanged = { [weak self] value in
             guard let self else { return }
             self.duration = value
+            self.localStatistics.updateDuration(value)
             self.updateNowPlayingState()
         }
         engine.onPlaybackEnded = { [weak self] in
@@ -1608,8 +1624,8 @@ final class PlayerStore {
         )
     }
 
-    private func recordCurrentPlayback(completed: Bool = false) {
-        publishLocalStatistics(localStatistics.finish(manuallySkipped: !completed, at: Date()))
+    private func recordCurrentPlayback(completed: Bool = false, naturallyEnded: Bool = false) {
+        publishLocalStatistics(localStatistics.finish(manuallySkipped: !completed, naturallyEnded: naturallyEnded, at: Date()))
         guard hasRecordedCurrentStart,
               let currentSong, currentSong.id > 0,
               !currentSong.isPodcastProgram else {
@@ -1625,7 +1641,7 @@ final class PlayerStore {
 
     private func recordCurrentPlaybackStartIfNeeded() {
         guard !hasRecordedCurrentStart, let currentSong else { return }
-        localStatistics.begin(Int64(currentSong.id), duration: duration, position: progress, at: Date())
+        localStatistics.begin(currentSong.isPodcastProgram ? 0 : Int64(currentSong.id), duration: duration, position: progress, at: Date())
         hasRecordedCurrentStart = true
         guard currentSong.id > 0, !currentSong.isPodcastProgram else { return }
         historyRecorder.recordRecentPlayback(
@@ -1796,7 +1812,7 @@ final class PlayerStore {
         duration = engine.currentPlaybackDuration
             ?? TimeInterval(context.incomingSong.durationMS) / 1_000
         progress = clampedPlaybackPosition(engine.currentPlaybackTime ?? 0)
-        localStatistics.begin(Int64(context.incomingSong.id), duration: duration, position: progress, at: Date())
+        localStatistics.begin(context.incomingSong.isPodcastProgram ? 0 : Int64(context.incomingSong.id), duration: duration, position: progress, at: Date())
         reanchorPlaybackTimeline(
             to: progress,
             rate: engine.state == .playing ? 1 : 0

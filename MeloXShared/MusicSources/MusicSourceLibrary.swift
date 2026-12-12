@@ -8,12 +8,31 @@ final class MusicSourceLibrary {
     private(set) var packages: [MusicSourcePackage] = []
     private(set) var disabled = Set(UserDefaults.standard.stringArray(forKey: "disabledMusicSources") ?? [])
     private let directory = URL.applicationSupportDirectory.appending(path: "MusicSources")
-    private(set) var builtInIDs: Set<String> = []
+    private(set) var builtInDigests: Set<String> = []
+
+    private var revisions: [String: UUID] = [:]
+
+    func revision(for package: MusicSourcePackage) throws -> UUID? {
+        guard enabled.contains(where: { $0.digest == package.digest }) else { throw MusicSourceError("MISSING_PROVIDER") }
+        return revisions[package.id]
+    }
+
+    func saveConfiguration(_ values: [String: String], for package: MusicSourcePackage) throws {
+        guard try MusicSourceConfiguration.read(package) != values else { return }
+        try MusicSourceConfiguration.save(values, for: package)
+        revisions[package.id] = UUID()
+    }
+
+    func saveSession(_ session: MusicSourceConfiguration.Session, for package: MusicSourcePackage, revision: UUID?) throws {
+        guard try self.revision(for: package) == revision else { throw CancellationError() }
+        try MusicSourceConfiguration.saveSession(session, for: package)
+        revisions[package.id] = UUID()
+    }
 
     private init() {
         let bundled = Bundle.main.urls(forResourcesWithExtension: "meisource", subdirectory: nil) ?? []
         packages = bundled.compactMap { try? MusicSourcePackage(url: $0) }
-        builtInIDs = Set(packages.map(\.id))
+        builtInDigests = Set(packages.map(\.digest))
         let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
         packages += files.filter { $0.pathExtension == "meisource" }.compactMap { try? MusicSourcePackage(url: $0) }
         packages.sort { $0.manifest.name.localizedStandardCompare($1.manifest.name) == .orderedAscending }
@@ -22,6 +41,7 @@ final class MusicSourceLibrary {
     var enabled: [MusicSourcePackage] { packages.filter { !disabled.contains($0.id) } }
 
     func setEnabled(_ value: Bool, id: String) {
+        revisions[id] = UUID()
         if value { disabled.remove(id) } else { disabled.insert(id) }
         UserDefaults.standard.set(Array(disabled), forKey: "disabledMusicSources")
     }
@@ -35,6 +55,7 @@ final class MusicSourceLibrary {
     }
 
     func remove(_ package: MusicSourcePackage) throws {
+        try MusicSourceConfiguration.saveSession(nil, for: package)
         try MusicSourceConfiguration.save([:], for: package)
         try FileManager.default.removeItem(at: file(for: package))
         packages.removeAll { $0.id == package.id }
@@ -42,13 +63,9 @@ final class MusicSourceLibrary {
 
     func search(_ query: String, in id: String) async throws -> [Song] {
         let package = try package(id: id)
-        let page = try await MusicSourceOperation.run("catalog.search", parameters: [
-            "type": "track", "query": query, "limit": 50, "offset": 0
-        ], package: package)
-        guard let items = page["items"] as? [[String: Any]] else { throw MusicSourceError("INVALID_RESPONSE") }
+        let tracks = try await MusicSourceCatalog.tracks(matching: query, in: package)
         var seen = Set<String>()
-        return items.compactMap { item in
-            let track = item["track"] as? [String: Any] ?? item
+        return tracks.compactMap { track in
             guard let trackID = track["trackId"] as? String, seen.insert(trackID).inserted,
                   let title = track["title"] as? String else { return nil }
             let ref = MusicSourceTrackID(packageID: package.id, trackID: trackID)
@@ -63,9 +80,10 @@ final class MusicSourceLibrary {
 
     func resolve(_ ref: MusicSourceTrackID) async throws -> PlaybackSource {
         let package = try package(id: ref.packageID)
-        let response = try await MusicSourceOperation.run("playback.resolve", parameters: [
+        let operation = try await MusicSourceOperation(package: package)
+        let response = try await operation.run("playback.resolve", parameters: [
             "trackId": ref.trackID, "quality": "standard"
-        ], package: package)
+        ])
         guard let uri = response["uri"] as? String else { throw MusicSourceError("UNAVAILABLE") }
         let url: URL
         if uri.hasPrefix("asset://") { url = try package.asset(uri) }

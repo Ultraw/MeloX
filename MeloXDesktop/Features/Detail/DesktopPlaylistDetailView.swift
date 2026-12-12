@@ -60,7 +60,7 @@ struct DesktopPlaylistDetailView: View {
                             DesktopCollectionTrackList(
                                 songs: songs,
                                 sourceID: playlist.id,
-                                showsArtwork: true,
+                                showsArtwork: model.settings.showsCollectionTrackArtwork,
                                 footer: hasMoreTracks ? {
                                     AnyView(
                                         DesktopCollectionPaginationFooter(
@@ -383,8 +383,9 @@ struct DesktopPlaylistDetailView: View {
                 )
             } else {
                 await model.player.playAll(
-                    shuffled ? completeSongs.shuffled() : completeSongs,
-                    sourceID: currentPlaylist.id
+                    completeSongs,
+                    sourceID: currentPlaylist.id,
+                    shuffled: shuffled
                 )
             }
         } catch is CancellationError {

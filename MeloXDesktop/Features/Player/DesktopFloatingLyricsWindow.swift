@@ -8,6 +8,9 @@ struct DesktopFloatingLyricsWindow: View {
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @State private var isHovered = false
     @State private var playbackProgress: TimeInterval = 0
+    @State private var minimumContentHeight = DesktopFloatingLyricsWindowMetrics.minimumHeight
+    private let chromeInset: CGFloat = 10
+    private let controlSize: CGFloat = 24
 
     private var position: LyricPlaybackPosition {
         LyricPlaybackTimeline.position(
@@ -102,6 +105,14 @@ struct DesktopFloatingLyricsWindow: View {
             )
 
             lyricsContent
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, showsChrome ? chromeInset + controlSize : 0)
+                .onGeometryChange(for: CGFloat.self) { geometry in
+                    max(DesktopFloatingLyricsWindowMetrics.minimumHeight, ceil(geometry.size.height))
+                } action: {
+                    minimumContentHeight = $0
+                }
+                .frame(maxHeight: .infinity)
 
             DesktopFloatingLyricsDragSurface(isPositionLocked: preferences.isPositionLocked)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -109,7 +120,8 @@ struct DesktopFloatingLyricsWindow: View {
 
             chrome
         }
-        .frame(minWidth: 300, minHeight: 72)
+        .frame(minWidth: DesktopFloatingLyricsWindowMetrics.minimumWidth,
+               minHeight: minimumContentHeight)
         .contentShape(.rect)
         // `estimatedProgress()` only reads the playback timeline clock, so
         // SwiftUI observation never sees `PlayerStore.progress` mutate when
@@ -128,6 +140,7 @@ struct DesktopFloatingLyricsWindow: View {
         .background {
             DesktopFloatingLyricsWindowConfiguration(
                 isPositionLocked: preferences.isPositionLocked,
+                minimumContentHeight: minimumContentHeight,
                 onHoverChanged: { isHovered = $0 }
             )
                 .allowsHitTesting(false)
@@ -137,9 +150,21 @@ struct DesktopFloatingLyricsWindow: View {
         }
     }
 
+    private var placeholder: String {
+        if model.lyrics.isLoading || !model.lyrics.lyrics.isEmpty { return "•••" }
+        return L10n.string("ui.desktop.lyrics.unavailable")
+    }
+
     private var lyricsContent: some View {
         VStack(alignment: .leading, spacing: preferences.lineSpacing) {
-            Text(currentLine?.text ?? L10n.string("ui.desktop.lyrics.unavailable"))
+            if showsChrome, let song = model.player.currentSong {
+                Text(verbatim: song.name)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(secondaryTextColor)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: frameAlignment)
+            }
+            Text(verbatim: currentLine?.text ?? placeholder)
                 .font(
                     .system(
                         size: 26 * fontScale,
@@ -203,7 +228,6 @@ struct DesktopFloatingLyricsWindow: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .animation(
             .snappy(duration: 0.38, extraBounce: 0.1),
             value: position.highlightedLyricID
@@ -213,9 +237,6 @@ struct DesktopFloatingLyricsWindow: View {
     private var chrome: some View {
         VStack {
             HStack {
-                Text(model.player.currentSong?.name ?? "MeloX")
-                    .font(.caption2.weight(.semibold))
-                    .lineLimit(1)
                 Spacer()
                 HStack(spacing: 8) {
                     Button {
@@ -223,19 +244,25 @@ struct DesktopFloatingLyricsWindow: View {
                     } label: {
                         Image(systemName: "macwindow")
                             .font(.system(size: 11, weight: .semibold))
-                            .frame(width: 24, height: 24)
+                            .frame(width: controlSize, height: controlSize)
                             .contentShape(.rect)
                     }
                     .buttonStyle(.borderless)
                     .help(L10n.string("ui.floating_lyrics.open_main"))
                     .accessibilityLabel("ui.floating_lyrics.open_main")
 
+                    Button("ui.player.previous", systemImage: "backward.fill") {
+                        Task { await model.player.previous() }
+                    }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+
                     Button {
                         model.player.togglePlayback()
                     } label: {
                         Image(systemName: model.player.isPlaying ? "pause.fill" : "play.fill")
                             .font(.system(size: 11, weight: .semibold))
-                            .frame(width: 24, height: 24)
+                            .frame(width: controlSize, height: controlSize)
                             .contentShape(.rect)
                     }
                     .buttonStyle(.borderless)
@@ -243,12 +270,19 @@ struct DesktopFloatingLyricsWindow: View {
                     .help(L10n.string(model.player.isPlaying ? "ui.player.pause" : "ui.common.play"))
                     .accessibilityLabel(Text(model.player.isPlaying ? "ui.player.pause" : "ui.common.play"))
 
+                    Button("ui.player.next", systemImage: "forward.fill") {
+                        Task { await model.player.next() }
+                    }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                    .disabled(!model.player.canPlayNext)
+
                     Button {
                         preferences.isPositionLocked.toggle()
                     } label: {
                         Image(systemName: preferences.isPositionLocked ? "lock.fill" : "lock.open")
                             .font(.system(size: 11, weight: .semibold))
-                            .frame(width: 24, height: 24)
+                            .frame(width: controlSize, height: controlSize)
                             .contentShape(.rect)
                     }
                     .buttonStyle(.borderless)
@@ -262,7 +296,7 @@ struct DesktopFloatingLyricsWindow: View {
                     } label: {
                         Image(systemName: "xmark")
                             .font(.system(size: 11, weight: .semibold))
-                            .frame(width: 24, height: 24)
+                            .frame(width: controlSize, height: controlSize)
                             .contentShape(.rect)
                     }
                     .buttonStyle(.borderless)
@@ -274,7 +308,7 @@ struct DesktopFloatingLyricsWindow: View {
             }
             Spacer()
         }
-        .padding(10)
+        .padding(chromeInset)
         .foregroundStyle(primaryTextColor)
         .opacity(showsChrome ? 1 : 0)
         .allowsHitTesting(showsChrome)

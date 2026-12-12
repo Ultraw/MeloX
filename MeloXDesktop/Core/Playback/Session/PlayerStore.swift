@@ -78,6 +78,7 @@ final class PlayerStore {
     }
 
     private var playbackQueue = PlaybackQueue()
+    private let shuffle = CloudShuffle()
 
     var queue: [Song] { playbackQueue.songs }
     var currentIndex: Int { playbackQueue.currentIndex }
@@ -321,10 +322,11 @@ final class PlayerStore {
                 autoplayEnabled: isAutoplayEnabled,
                 autoMixEnabled: isAutoMixEnabled
             )
+        shuffle.cancel()
         isListenTogetherSessionActive = true
         repeatMode = .all
         if isShuffled {
-            playbackQueue.toggleShuffle()
+            playbackQueue.setShuffleOrder(nil)
         }
         isAutoplayEnabled = false
         isAutoMixEnabled = false
@@ -341,9 +343,7 @@ final class PlayerStore {
         listenTogetherSavedPlaybackOptions = nil
         isListenTogetherSessionActive = false
         repeatMode = saved.repeatMode
-        if isShuffled != saved.wasShuffled {
-            playbackQueue.toggleShuffle()
-        }
+        if isShuffled != saved.wasShuffled { toggleShuffle() }
         isAutoplayEnabled = saved.autoplayEnabled
         isAutoMixEnabled = saved.autoMixEnabled
         updateQueueModeIndicator()
@@ -432,7 +432,7 @@ final class PlayerStore {
             repeatMode = .off
         }
         if isShuffled {
-            playbackQueue.toggleShuffle()
+            playbackQueue.setShuffleOrder(nil)
         }
         updateQueueModeIndicator()
     }
@@ -441,18 +441,30 @@ final class PlayerStore {
         _ song: Song,
         in songs: [Song]? = nil,
         sourceID: Int? = nil,
-        startAt: TimeInterval = 0
+        startAt: TimeInterval = 0,
+        inListedOrder: Bool = false
     ) async {
+        shuffle.cancel()
+        var order: [Int]?
+        if let songs, !songs.isEmpty, isShuffled, !inListedOrder {
+            let index = songs.firstIndex { $0.id == song.id } ?? 0
+            do {
+                order = try await shuffle.order(for: songs.map(\.cloudShuffleID), keeping: index, client: api.client)
+            } catch is CancellationError { return }
+            catch { playbackQueue.setShuffleOrder(nil); updateQueueModeIndicator() }
+        }
+
         recordCurrentPlayback()
         isHeartModeActive = false
         if let songs, !songs.isEmpty {
+            if inListedOrder && isShuffled { toggleShuffle() }
             let index = songs.firstIndex(where: { $0.id == song.id }) ?? 0
-            playbackQueue.replace(with: songs, startingAt: index)
+            playbackQueue.replace(with: songs, startingAt: index, shuffleOrder: order)
             historySourceID = sourceID
         } else if let existingIndex = queue.firstIndex(where: { $0.id == song.id }) {
             _ = playbackQueue.select(index: existingIndex)
         } else {
-            playbackQueue.replace(with: [song], startingAt: 0)
+            playbackQueue.replace(with: [song], startingAt: 0, shuffleOrder: isShuffled ? [0] : nil)
             historySourceID = sourceID
         }
         hasRecordedCurrentStart = false
@@ -466,10 +478,11 @@ final class PlayerStore {
         )
     }
 
-    func playAll(_ songs: [Song], sourceID: Int? = nil) async {
+    func playAll(_ songs: [Song], sourceID: Int? = nil, shuffled: Bool = false) async {
         await replaceQueueAndPlay(
             songs,
             sourceID: sourceID,
+            shuffled: shuffled || isShuffled,
             activatesHeartMode: false
         )
     }
@@ -499,11 +512,24 @@ final class PlayerStore {
     private func replaceQueueAndPlay(
         _ songs: [Song],
         sourceID: Int?,
+        shuffled: Bool = false,
         activatesHeartMode: Bool
     ) async {
-        guard !songs.isEmpty else { return }
+        guard let first = songs.first else { return }
+        shuffle.cancel()
+        var order: [Int]?
+        if shuffled {
+            do {
+                order = try await shuffle.order(for: songs.map(\.cloudShuffleID), client: api.client)
+            } catch is CancellationError { return }
+            catch {
+                playbackIssue = PlaybackIssue(song: first, error: error)
+                return
+            }
+        }
         recordCurrentPlayback()
-        playbackQueue.replace(with: songs, startingAt: 0)
+        playbackQueue.replace(with: songs, startingAt: order?.first ?? 0, shuffleOrder: order)
+        updateQueueModeIndicator(preferred: .shuffle)
         historySourceID = sourceID
         isHeartModeActive = activatesHeartMode
         hasRecordedCurrentStart = false
@@ -984,14 +1010,39 @@ final class PlayerStore {
 
     func toggleShuffle() {
         guard !isListenTogetherSessionActive else { return }
-        cancelAutoMixPreparation()
-        playbackQueue.toggleShuffle()
-        if isShuffled {
-            queueModeIndicator = .shuffle
-        } else {
-            updateQueueModeIndicator()
+        if shuffle.isPending {
+            shuffle.cancel()
+            if !isShuffled { return }
         }
+        if isShuffled {
+            applyShuffleOrder(nil)
+            return
+        }
+
+        let songs = queue
+        let index = currentIndex
+        Task {
+            do {
+                let order = try await shuffle.order(
+                    for: songs.map(\.cloudShuffleID),
+                    keeping: songs.indices.contains(index) ? index : nil,
+                    client: api.client
+                )
+                guard queue == songs, currentIndex == index, !isShuffled else { return }
+                applyShuffleOrder(order)
+            } catch is CancellationError { return }
+            catch {
+                if let currentSong { playbackIssue = PlaybackIssue(song: currentSong, error: error) }
+            }
+        }
+    }
+
+    private func applyShuffleOrder(_ order: [Int]?) {
+        cancelAutoMixPreparation()
+        playbackQueue.setShuffleOrder(order)
+        updateQueueModeIndicator(preferred: .shuffle)
         persistSnapshot()
+        prepareAutoMixIfNeeded()
     }
 
     func toggleAutoplay() {
@@ -1042,6 +1093,7 @@ final class PlayerStore {
         autoplay: Bool,
         startAt: TimeInterval = 0
     ) async {
+        shuffle.cancel()
         guard let song = playbackQueue.currentSong else { return }
         cancelAutoMixPreparation()
         loadGeneration += 1
@@ -1274,11 +1326,20 @@ final class PlayerStore {
         progress = measuredProgress
         publishLocalStatistics(localStatistics.sample(position: measuredProgress, rate: sample.rate,
             at: sample.sampledAt, discontinuity: sample.origin == .seekCompleted || sample.origin == .activeItemChanged))
-        reanchorPlaybackTimeline(
-            to: measuredProgress,
-            rate: sample.rate,
-            at: sample.sampledAt
-        )
+        if sample.origin == .periodic {
+            playbackTimelineClock.synchronizePeriodic(
+                to: measuredProgress,
+                rate: sample.rate,
+                at: sample.sampledAt,
+                duration: playbackDurationLimit
+            )
+        } else {
+            reanchorPlaybackTimeline(
+                to: measuredProgress,
+                rate: sample.rate,
+                at: sample.sampledAt
+            )
+        }
         updateNowPlayingLyricMetadata()
         updateLyricsLiveActivity()
         updateLyricsNotification()
@@ -1643,6 +1704,7 @@ final class PlayerStore {
         guard !hasRecordedCurrentStart, let currentSong else { return }
         localStatistics.begin(currentSong.isPodcastProgram ? 0 : Int64(currentSong.id), duration: duration, position: progress, at: Date())
         hasRecordedCurrentStart = true
+        if isShuffled { shuffle.remember(currentSong.cloudShuffleID) }
         guard currentSong.id > 0, !currentSong.isPodcastProgram else { return }
         historyRecorder.recordRecentPlayback(
             song: currentSong,

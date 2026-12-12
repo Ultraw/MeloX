@@ -4,6 +4,18 @@
 
 ### 简体中文
 
+- 合并上游 0.6.1 更新，保留本地收藏同步、半星评分、封面缩放及已验证的后台内存释放实现。
+- 增加了 AirPods 系统空间音频支持，可在 macOS 中选择固定或头部跟踪模式（感谢 @zeyugao）
+- 增加了本地音乐库，可按歌手、专辑或歌曲浏览封面墙和列表，扫描 FLAC 等音乐文件，管理收藏、评分、普通歌单和智能歌单，并读取内嵌歌词与同名歌词文件（感谢 @Ultraw）
+- 增加了歌曲和专辑的 🅴 标志，方便在搜索、曲目列表和播放页区分露骨内容版本
+- 修复了切换栏目时标题栏的侧边栏按钮短暂闪烁的问题（感谢 @zeyugao）
+- 修复了网易云音乐登录二维码失效的问题
+- 修复了歌曲播放结束或切歌后，听歌时长未正确上报到网易云音乐的问题
+- 修复了自上传且未匹配网易云曲库的网盘歌曲无法显示内嵌歌词的问题
+- 修复了大歌单随机播放容易重复开场的问题。网易云歌曲按云端顺序播放，起点会避开最近听过的歌曲，收藏歌曲页也可直接随机播放
+- 更新了 MelismaKit 歌词渲染库，与 iOS 共用同一版本（感谢 @kmgcc）
+- 默认开启 MelismaKit 歌词渲染，保留已保存的开关设置
+- 优化了隐藏或最小化主窗口后的内存占用，释放曲库列表和封面缓存，后台继续播放并保存播放统计（感谢 @Ultraw）
 - 新增曲目卡片五点评分和红色收藏爱心，最小封面档保持同排。
 - 本地收藏直接保存数据库；有确定的网易云匹配时自动关联并同步，无匹配或离线时仍可收藏，刷新不清除本地选择。
 - 新增智能歌单管理，支持新增、删除、修改名称与筛选条件，并预览当前匹配数量。
@@ -18,6 +30,18 @@
 
 ### English
 
+- Merge upstream 0.6.1 while preserving local favorite sync, half-star ratings, artwork zoom and verified background memory management.
+- Added support for Spatial Audio on AirPods, with Fixed and Head Tracked modes available in macOS (thanks to @zeyugao)
+- Added a local library with artist, album and song grids and lists, FLAC scanning, favorites, ratings, regular and smart playlists, and support for embedded and sidecar lyrics (thanks to @Ultraw)
+- Added an 🅴 badge to distinguish explicit songs and albums in search results, track lists and the player
+- Fixed the sidebar button briefly flashing in the title bar when switching sections (thanks to @zeyugao)
+- Fixed invalid QR codes when signing in to NetEase Cloud Music
+- Fixed listening time reporting to NetEase Cloud Music when a track finishes or is skipped
+- Fixed missing embedded lyrics for Cloud Drive uploads without a matching NetEase catalog track
+- Fixed repetitive openings when shuffling large playlists. NetEase tracks follow the cloud order, starting past recently played songs. Shuffle is also available in Liked Songs
+- Updated the MelismaKit lyrics renderer to the version shared with iOS (thanks to @kmgcc)
+- MelismaKit is now enabled by default. Your saved preference is preserved
+- Reduced memory use when the main window is hidden or minimized by releasing library views and artwork caches while playback and listening statistics continue (thanks to @Ultraw)
 - Added compact five-dot track ratings and red favorite hearts that stay on one line at the smallest artwork size.
 - Save local favorites immediately; automatically link and sync confirmed NetEase matches, while unmatched or offline favorites remain available and survive refreshes.
 - Added a smart playlist manager for creating, deleting and editing names and rules, with a live matching-track count.

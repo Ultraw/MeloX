@@ -63,28 +63,21 @@ struct DesktopBottomMetadataSlot: View {
 
     private var metadataContent: some View {
         HStack(spacing: 4) {
-            Button(action: openNowPlaying) {
-                HStack(spacing: 9) {
-                    artwork
-
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(song.name)
+            HStack(spacing: 9) {
+                Button(action: openNowPlaying) { artwork }
+                    .accessibilityLabel("ui.player.now_playing")
+                VStack(alignment: .leading, spacing: 1) {
+                    Button(action: openNowPlaying) {
+                        song.markedTitle
                             .font(.system(size: 12.5, weight: .semibold))
                             .lineLimit(1)
-                        Text(
-                            L10n.joined(
-                                [song.artistText, song.album?.name ?? ""],
-                                separatorKey:
-                                    "ui.common.title_detail_separator"
-                            )
-                        )
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(.rect)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    DesktopMusicCredits(song: song)
+                        .font(.system(size: 11.5))
+                        .lineLimit(1)
                 }
-                .contentShape(.rect)
             }
             .buttonStyle(.plain)
             .padding(.bottom, 8)

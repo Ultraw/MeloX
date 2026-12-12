@@ -47,6 +47,7 @@ struct DesktopMainWindowContent: View {
             }
         }
         .onChange(of: ui.isMainWindowContentVisible) { _, visible in
+            model.library.setBrowsingVisible(visible)
             if !visible { model.home.releaseTransientData() }
         }
         .onOpenURL { url in

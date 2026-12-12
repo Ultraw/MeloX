@@ -362,7 +362,18 @@ final class LibraryStore {
         errorMessage = failures.isEmpty ? nil : L10n.format("ui.library.error.partial", failures.joined(separator: "\n"))
     }
 
+    @ObservationIgnored private var browsingVisible = true
+
+    func setBrowsingVisible(_ visible: Bool) {
+        browsingVisible = visible
+        guard !visible, favoriteSongsNextOffset > favoriteSongPageSize else { return }
+        let firstPage = Set(favoriteSongIDs.prefix(favoriteSongPageSize))
+        favoriteSongs = favoriteSongs.filter { firstPage.contains($0.id) }
+        favoriteSongsNextOffset = firstPage.count
+    }
+
     func loadMoreFavoriteSongs() async {
+        guard browsingVisible else { return }
         if let favoriteSongPageLoadTask {
             await favoriteSongPageLoadTask.value
             return
@@ -427,7 +438,7 @@ final class LibraryStore {
         )
         try Task.checkCancellation()
 
-        if favoriteSongIDs == requestedIDs {
+        if browsingVisible, favoriteSongIDs == requestedIDs {
             favoriteSongs = songs
             additionalFavoriteSummaries = [:]
             favoriteSongsNextOffset = requestedIDs.count
@@ -451,7 +462,7 @@ final class LibraryStore {
                 limit: favoriteSongPageSize
             )
             try Task.checkCancellation()
-            guard favoriteSongIDs == requestedIDs,
+            guard browsingVisible, favoriteSongIDs == requestedIDs,
                   favoriteSongsNextOffset == requestedOffset else {
                 return
             }

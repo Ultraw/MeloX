@@ -157,6 +157,7 @@ final class AppSettings {
         static let lyricsLiveActivityScrollPause =
             "lyricsLiveActivityScrollPause"
         static let appLanguage = AppLanguage.storageKey
+        static let showsCollectionTrackArtwork = "showsCollectionTrackArtwork"
         static let searchSuggestionsEnabled = "searchSuggestionsEnabled"
         static let appearance = "appAppearance"
         static let defaultLaunchTab = "defaultLaunchTab"
@@ -439,6 +440,10 @@ final class AppSettings {
                 forKey: Key.lyricsLiveActivityScrollPause
             )
         }
+    }
+
+    var showsCollectionTrackArtwork: Bool {
+        didSet { defaults.set(showsCollectionTrackArtwork, forKey: Key.showsCollectionTrackArtwork) }
     }
 
     var searchSuggestionsEnabled: Bool {
@@ -762,6 +767,10 @@ final class AppSettings {
 
     var shrinksPausedArtwork: Bool {
         didSet { defaults.set(shrinksPausedArtwork, forKey: Key.shrinksPausedArtwork) }
+    }
+
+    var usesMelismaRenderer: Bool {
+        didSet { defaults.set(usesMelismaRenderer, forKey: "lyrics.useMelisma") }
     }
 
     var lyricsStyle: LyricsStyle {
@@ -1337,6 +1346,7 @@ final class AppSettings {
             rawValue: defaults.string(forKey: Key.appLanguage) ?? ""
         ) ?? .system
         appLanguage = storedAppLanguage
+        showsCollectionTrackArtwork = defaults.object(forKey: Key.showsCollectionTrackArtwork) as? Bool ?? true
         searchSuggestionsEnabled = defaults.object(forKey: Key.searchSuggestionsEnabled) as? Bool ?? true
         L10n.activate(storedAppLanguage)
         cookie = defaults.string(forKey: Key.cookie) ?? ""
@@ -1496,6 +1506,7 @@ final class AppSettings {
             Self.playerBackgroundSaturationRange.upperBound
         )
         shrinksPausedArtwork = defaults.object(forKey: Key.shrinksPausedArtwork) as? Bool ?? true
+        usesMelismaRenderer = defaults.object(forKey: "lyrics.useMelisma") as? Bool ?? true
         let storedLyricsStyle = defaults.string(forKey: Key.lyricsStyle) ?? ""
         switch storedLyricsStyle {
         case "spotlight":
@@ -2095,6 +2106,7 @@ final class AppSettings {
         playerBackgroundBlur = Self.defaultPlayerBackgroundBlur
         playerBackgroundSaturation = Self.defaultPlayerBackgroundSaturation
         shrinksPausedArtwork = true
+        usesMelismaRenderer = true
         lyricsStyle = .appleMusic
         lyricsInterludeCountdownEnabled =
             Self.defaultLyricsInterludeCountdownEnabled

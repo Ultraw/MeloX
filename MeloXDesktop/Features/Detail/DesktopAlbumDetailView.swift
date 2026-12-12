@@ -23,8 +23,8 @@ struct DesktopAlbumDetailView: View {
                             DesktopCollectionHeader(
                                 artworkURL: album.artworkURL,
                                 kind: album.type ?? L10n.string("ui.common.album"),
-                                title: album.name,
-                                subtitle: album.artistText,
+                                title: album.markedName,
+                                artists: album.artists,
                                 metadata: metadata(album),
                                 description: album.albumDescription,
                                 songs: songs,
@@ -40,6 +40,8 @@ struct DesktopAlbumDetailView: View {
                             DesktopCollectionTrackList(
                                 songs: songs,
                                 sourceID: album.id,
+                                showsArtwork: model.settings.showsCollectionTrackArtwork,
+                                albumArtworkURL: album.artworkURL(dimension: 160),
                                 showsAlbumColumn: false,
                                 usesTrackNumbers: true,
                                 groupsByDisc: true,

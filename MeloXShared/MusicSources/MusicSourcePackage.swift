@@ -3,7 +3,12 @@ import Foundation
 import ZIPFoundation
 
 struct MusicSourceManifest: Decodable, Identifiable {
-    struct Permissions: Decodable { let network: [String] }
+    struct Permissions: Decodable {
+        let network: [String]
+        let storage: Bool?
+        let nativeSdks: [String]?
+        let effects: [String]?
+    }
     struct Field: Decodable, Identifiable {
         let key: String
         let label: String
@@ -17,6 +22,8 @@ struct MusicSourceManifest: Decodable, Identifiable {
     let version: String
     let apiVersion: Int
     let entry: String
+    let features: [String: [String]]?
+    let sessionKeys: [String]?
     let capabilities: [String]
     let permissions: Permissions
     let config: [Field]?
@@ -90,7 +97,10 @@ struct MusicSourceError: LocalizedError {
     init(_ code: String) { self.code = code }
     var errorDescription: String? {
         switch code {
-        case "AUTH_REQUIRED", "AUTH_EXPIRED": L10n.string("ui.sources.error.auth")
+        case "TIMEOUT": L10n.string("ui.sources.error.timeout")
+        case "AUTH_EXPIRED": L10n.string("ui.sources.login.expired")
+        case "CANCELLED": L10n.string("ui.sources.login.cancelled")
+        case "AUTH_REQUIRED": L10n.string("ui.sources.error.auth")
         default: L10n.format("ui.sources.error", code)
         }
     }

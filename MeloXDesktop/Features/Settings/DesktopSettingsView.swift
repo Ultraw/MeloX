@@ -22,6 +22,9 @@ struct DesktopSettingsView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     .tabItem { Label("ui.desktop.settings.tab.features", systemImage: "switch.2") }
                     .tag(DesktopSettingsTab.features)
+                MusicSourceSettingsView()
+                    .tabItem { Label("ui.sources.title", systemImage: "puzzlepiece.extension") }
+                    .tag(DesktopSettingsTab.musicSources)
                 DesktopPlaybackAndLyricsSettingsView(page: $playbackPage)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     .tabItem { Label("ui.settings.playback.section.playback", systemImage: "play.circle") }
@@ -108,6 +111,7 @@ struct DesktopSettingsView: View {
 private enum DesktopSettingsTab: Hashable {
     case general
     case features
+    case musicSources
     case playback
     case files
     case advanced
@@ -116,6 +120,7 @@ private enum DesktopSettingsTab: Hashable {
         switch self {
         case .general: 570
         case .features: 480
+        case .musicSources: 480
         case .playback: 620
         case .files: 620
         case .advanced: 600
@@ -177,9 +182,9 @@ private struct DesktopGeneralSettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
-            MusicSourceSettingsSection()
-
             Section("ui.desktop.settings.appearance") {
+                Toggle("ui.settings.general.collection_track_artwork", isOn: $settings.showsCollectionTrackArtwork)
+
                 Picker("ui.desktop.settings.appearance", selection: $settings.appearance) {
                     ForEach(AppAppearance.allCases) { appearance in
                         Label(appearance.title, systemImage: appearance.systemImage)
@@ -335,7 +340,7 @@ private struct DesktopPlaybackSettingsView: View {
                         isOn: $settings.playerBackgroundBeatEffectsEnabled
                     )
                 }
-                if settings.playerBackgroundStyle == .appleMusicBackdrop {
+                if settings.playerBackgroundStyle != .blurredArtwork {
                     Picker(
                         "ui.desktop.settings.background_quality",
                         selection: $settings.playerBackgroundRenderQuality
@@ -349,6 +354,8 @@ private struct DesktopPlaybackSettingsView: View {
                         .foregroundStyle(.secondary)
                     .frame(maxWidth: 420, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
+                }
+                if settings.playerBackgroundStyle == .appleMusicBackdrop {
                     Text(
                         "ui.desktop.settings.apple_music_backdrop.footer"
                     )
@@ -651,7 +658,7 @@ private struct DesktopAdvancedSettingsView: View {
                 if model.library.isLoggedIn {
                     Button("ui.settings.account.logout", role: .destructive) {
                         model.logOut()
-                        Task { await DesktopNeteaseCookieStore.clear() }
+                        Task { await NeteaseWebCookieStore.clear() }
                     }
                 }
             }

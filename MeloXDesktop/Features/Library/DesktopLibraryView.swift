@@ -202,13 +202,15 @@ struct DesktopLibraryView: View {
     private var headerActions: some View {
         switch section {
         case .songs:
-            Button(action: playFavoriteSongs) {
-                HStack(spacing: 7) {
-                    Label("ui.common.play_all", systemImage: "play.fill")
-                    if isPreparingPlayback {
-                        ProgressView()
-                            .controlSize(.small)
+            Group {
+                Button(action: { playFavoriteSongs() }) {
+                    HStack(spacing: 7) {
+                        Label("ui.common.play_all", systemImage: "play.fill")
+                        if isPreparingPlayback { ProgressView().controlSize(.small) }
                     }
+                }
+                Button("ui.player.shuffle", systemImage: "shuffle") {
+                    playFavoriteSongs(shuffled: true)
                 }
             }
             .disabled(
@@ -342,7 +344,7 @@ struct DesktopLibraryView: View {
         return model.library.favoriteSongs.filter { song in
             FavoriteSongSearch.matches(
                 query: favoriteSearchQuery,
-                title: song.name,
+                title: song.markedName,
                 artist: song.artistText,
                 album: song.album?.name
             )
@@ -392,6 +394,7 @@ struct DesktopLibraryView: View {
                         index: index,
                         songs: songs,
                         showsArtwork: true,
+                        onPlaySong: section == .songs ? { song in playFavoriteSongs(startingAt: song) } : nil,
                         isHighlighted: section == .songs
                             && trackLocator.highlightedSongID == song.id
                     )
@@ -451,6 +454,7 @@ struct DesktopLibraryView: View {
                     DesktopMediaCard(
                         title: artist.name,
                         subtitle: artist.aliases.first,
+                        linksTitle: true,
                         artworkURL: artist.artworkURL,
                         isCircular: true,
                         action: { model.ui.navigate(to: .artist(artist.id)) }
@@ -469,8 +473,8 @@ struct DesktopLibraryView: View {
             LazyVGrid(columns: columns, spacing: 24) {
                 ForEach(albums) { album in
                     DesktopMediaCard(
-                        title: album.name,
-                        subtitle: album.artistText,
+                        title: album.markedName,
+                        creditArtists: album.artists,
                         artworkURL: album.artworkURL,
                         action: { model.ui.navigate(to: .album(album.id)) }
                     )
@@ -601,7 +605,7 @@ struct DesktopLibraryView: View {
         trackLocator.locate(songID)
     }
 
-    private func playFavoriteSongs() {
+    private func playFavoriteSongs(startingAt song: Song? = nil, shuffled: Bool = false) {
         guard !isPreparingPlayback else { return }
         isPreparingPlayback = true
         playbackErrorMessage = nil
@@ -616,7 +620,12 @@ struct DesktopLibraryView: View {
                     songs = filteredFavoriteSongs
                 }
                 try Task.checkCancellation()
-                await model.player.playAll(songs)
+                let sourceID = model.library.likedPlaylistID
+                if let song {
+                    await model.player.play(song, in: songs, sourceID: sourceID)
+                } else {
+                    await model.player.playAll(songs, sourceID: sourceID, shuffled: shuffled)
+                }
             } catch is CancellationError {
                 return
             } catch {

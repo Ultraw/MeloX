@@ -38,15 +38,11 @@ struct DesktopSongDetailView: View {
                             kind: song.isPodcastProgram
                                 ? L10n.string("ui.podcasts.episode")
                                 : L10n.string("ui.common.songs"),
-                            title: song.name,
-                            subtitle: song.artistText,
-                            metadata: [song.album?.name, song.durationText]
-                                .compactMap { $0 }
-                                .joined(
-                                    separator: L10n.string(
-                                        "ui.common.metadata_separator"
-                                    )
-                                ),
+                            title: song.markedName,
+                            artists: song.artists,
+                            album: song.album,
+                            linksEnabled: !song.isPodcastProgram,
+                            metadata: song.durationText,
                             description: song.aliases.isEmpty
                                 ? song.podcastMetadata?.programDescription
                                 : L10n.joined(

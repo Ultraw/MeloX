@@ -57,7 +57,23 @@ def isolated_inputs(resources, scratch):
     (resources / "window-size.json").write_text(json.dumps([width, height]))
     del live_settings
     songs = queue["queue"]
-    wanted = {s["id"] for s in songs}
+    # Use a reproducible section of the copied, shuffled queue with at least
+    # ten minutes ahead of it, irrespective of the live player's current clock.
+    order = queue["shuffledOrder"] if queue["isShuffled"] else list(range(len(songs)))
+    start = next((position for position in range(1, len(order))
+                  if (songs[order[position]].get("al") or {}).get("picUrl")), 0)
+    if sum(songs[i].get("dt", 0) for i in order[start:]) < 660_000:
+        start = 0
+    if sum(songs[i].get("dt", 0) for i in order[start:]) < 660_000:
+        raise ValueError("Copied queue is too short for ten minutes without changing repeat mode")
+    # Keep the full copied queue. Copy only the audio needed for this bounded run.
+    wanted = set()
+    remaining_ms = 780_000
+    for index in order[start:]:
+        wanted.add(songs[index]["id"])
+        remaining_ms -= songs[index].get("dt", 0)
+        if remaining_ms <= 0:
+            break
     if not songs or any(i >= 0 for i in wanted):
         raise ValueError("Fixture needs an entirely local playback queue")
     media = resources / "Media"
@@ -132,14 +148,6 @@ def isolated_inputs(resources, scratch):
         if image and image.startswith("file:"):
             song["al"]["picUrl"] = copy_art(image)
     queue["volume"] = 0
-    # Use a reproducible section of the copied, shuffled queue with at least
-    # ten minutes ahead of it, irrespective of the live player's current clock.
-    order = queue["shuffledOrder"] if queue["isShuffled"] else list(range(len(songs)))
-    start = 1 if len(order) > 1 else 0
-    if sum(songs[i].get("dt", 0) for i in order[start:]) < 660_000:
-        start = 0
-    if sum(songs[i].get("dt", 0) for i in order[start:]) < 660_000:
-        raise ValueError("Copied queue is too short for ten minutes without changing repeat mode")
     queue["currentIndex"] = order[start]
     queue["progress"] = 0
     (resources / "queue.json").write_text(json.dumps(queue, ensure_ascii=False))

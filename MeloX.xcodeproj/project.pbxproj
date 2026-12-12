@@ -11,6 +11,8 @@
 		D3000000000000000000000B /* GRDB in Frameworks */ = {isa = PBXBuildFile; productRef = A1D0AD000000000000000003 /* GRDB */; };
 		F60000000000000000000002 /* AudioStreaming in Frameworks */ = {isa = PBXBuildFile; productRef = F60000000000000000000004 /* AudioStreaming */; };
 		A71000000000000000000002 /* TagLibSwift in Frameworks */ = {isa = PBXBuildFile; productRef = A71000000000000000000003 /* TagLibSwift */; };
+		AD6900000000000000000002 /* MelismaKit in Frameworks */ = {isa = PBXBuildFile; productRef = AD6900000000000000000004 /* MelismaKit */; };
+		ADED00000000000000000002 /* MQTTNIO in Frameworks */ = {isa = PBXBuildFile; productRef = ADED00000000000000000004 /* MQTTNIO */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -59,6 +61,8 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				ADED00000000000000000002 /* MQTTNIO in Frameworks */,
+				AD6900000000000000000002 /* MelismaKit in Frameworks */,
 				D3000000000000000000000B /* GRDB in Frameworks */,
 				A71000000000000000000002 /* TagLibSwift in Frameworks */,
 				ACDD00000000000000000002 /* ZIPFoundation in Frameworks */,
@@ -110,6 +114,8 @@
 			);
 			name = "MeloX Desktop";
 			packageProductDependencies = (
+				ADED00000000000000000004 /* MQTTNIO */,
+				AD6900000000000000000004 /* MelismaKit */,
 				A71000000000000000000003 /* TagLibSwift */,
 				A1D0AD000000000000000003 /* GRDB */,
 				ACDD00000000000000000004 /* ZIPFoundation */,
@@ -125,6 +131,8 @@
 		6DB1D87A300F5FA000FB3AEE /* Project object */ = {
 			buildConfigurationList = 6DB1D87D300F5FA000FB3AEE;
 			packageReferences = (
+				ADED00000000000000000003 /* XCRemoteSwiftPackageReference "mqtt-nio" */,
+				AD6900000000000000000003 /* XCRemoteSwiftPackageReference "MelismaKit" */,
 				A71000000000000000000004,
 				A1D0AD000000000000000002,
 				ACDD00000000000000000003,
@@ -337,7 +345,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = MeloXDesktop/MeloXDesktop.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 9100538;
+				CURRENT_PROJECT_VERSION = 9100602;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_APP_SANDBOX = YES;
@@ -351,7 +359,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
-				MARKETING_VERSION = 0.4.2;
+				MARKETING_VERSION = 0.6.1;
 				SWIFT_OBJC_INTEROP_MODE = objcxx;
 				PRODUCT_BUNDLE_IDENTIFIER = azki.moye.MeloX.desktop;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -373,7 +381,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = MeloXDesktop/MeloXDesktop.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 9100538;
+				CURRENT_PROJECT_VERSION = 9100602;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_APP_SANDBOX = YES;
@@ -387,7 +395,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
-				MARKETING_VERSION = 0.4.2;
+				MARKETING_VERSION = 0.6.1;
 				SWIFT_OBJC_INTEROP_MODE = objcxx;
 				PRODUCT_BUNDLE_IDENTIFIER = azki.moye.MeloX.desktop;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -454,6 +462,22 @@
 			repositoryURL = "https://github.com/jeonghi/TagLibSwift.git";
 			requirement = {kind = revision; revision = a36e48f43a4cea1fd41baa0c90acdb6f35444800; };
 		};
+		AD6900000000000000000003 /* XCRemoteSwiftPackageReference "melismakit" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/kmgcc/melismakit.git";
+			requirement = {
+				kind = upToNextMinorVersion;
+				minimumVersion = 0.5.2;
+			};
+		};
+		ADED00000000000000000003 /* XCRemoteSwiftPackageReference "mqtt-nio" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/sroebert/mqtt-nio.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 2.8.1;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -476,6 +500,16 @@
 			isa = XCSwiftPackageProductDependency;
 			package = A71000000000000000000004 /* XCRemoteSwiftPackageReference "TagLibSwift" */;
 			productName = TagLibSwift;
+		};
+		AD6900000000000000000004 /* MelismaKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = AD6900000000000000000003 /* XCRemoteSwiftPackageReference "melismakit" */;
+			productName = MelismaKit;
+		};
+		ADED00000000000000000004 /* MQTTNIO */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = ADED00000000000000000003 /* XCRemoteSwiftPackageReference "mqtt-nio" */;
+			productName = MQTTNIO;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
